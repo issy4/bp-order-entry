@@ -1,18 +1,24 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 
-// Temporary fail-closed lock for the integration development branch.
-// Do not merge into production. Replace only after test credentials,
-// per-request authentication/authorization, and notification isolation are verified.
-export function proxy() {
-  return new NextResponse(
-    "開発環境は現在停止中です。テスト環境の分離と認証の確認後に利用できます。",
-    {
-      status: 503,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
+// Authentication-only test. All business routes remain closed, including
+// requests using an already-authenticated cookie.
+export function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname
+  const allowedOrigin = process.env.ORDER_ENTRY_AUTH_TEST_APP_ORIGIN
+  const testOrigin = process.env.ORDER_ENTRY_AUTH_TEST_SUPABASE_ORIGIN
+  if (process.env.ORDER_ENTRY_AUTH_TEST_ENABLED === "true" &&
+      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED === "false" &&
+      !!allowedOrigin && request.nextUrl.origin === allowedOrigin &&
+      !!testOrigin && process.env.NEXT_PUBLIC_SUPABASE_URL === testOrigin &&
+      (path === "/auth-test" || path === "/api/orders/auth/session" || path.startsWith("/_next/static/"))) {
+    return NextResponse.next()
+  }
+  return new NextResponse("業務画面は現在停止中です。認証連携を検証しています。", {
+    status: 503,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     },
-  )
+  })
 }
