@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
-// Isolated read-only test. All unlisted business routes remain closed.
+// Isolated test-order registration and read APIs. All unlisted business routes remain closed.
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
   const allowedOrigin = process.env.ORDER_ENTRY_AUTH_TEST_APP_ORIGIN
@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
       process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED === "false" &&
       !!allowedOrigin && request.nextUrl.origin === allowedOrigin &&
       !!testOrigin && process.env.NEXT_PUBLIC_SUPABASE_URL === testOrigin &&
-      (path === "/auth-test" || path === "/api/orders/auth/session" || path === "/api/orders/auth/permissions" || path === "/api/search-customers" || path === "/api/get-sales-persons" || path === "/api/orders/read" || path.startsWith("/_next/static/"))) {
+      (path === "/auth-test" || path === "/api/orders/auth/session" || path === "/api/orders/auth/permissions" || path === "/api/search-customers" || path === "/api/get-sales-persons" || path === "/api/orders/read" || path === "/api/orders/create" || path === "/api/orders/detail" || path.startsWith("/_next/static/"))) {
     return NextResponse.next()
   }
   return new NextResponse("業務画面は現在停止中です。認証連携を検証しています。", {
