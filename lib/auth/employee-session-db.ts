@@ -1,0 +1,48 @@
+import "server-only"
+import postgres from "postgres"
+
+const ROLE = "order_entry_auth_test"
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+let sql: ReturnType<typeof postgres> | undefined
+
+function getClient(expectedSupabaseOrigin: string) {
+  const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co$/.exec(expectedSupabaseOrigin)?.[1]
+  const host = process.env.ORDER_ENTRY_AUTH_DB_HOST
+  const user = process.env.ORDER_ENTRY_AUTH_DB_USER
+  const password = process.env.ORDER_ENTRY_AUTH_DB_PASSWORD
+  const ca = process.env.ORDER_ENTRY_AUTH_DB_CA
+  if (!ref || !host || !/^aws-\d+-ap-northeast-1\.pooler\.supabase\.com$/.test(host) ||
+      user !== ROLE + "." + ref || !password || !ca?.includes("-----BEGIN CERTIFICATE-----") ||
+      process.env.ORDER_ENTRY_AUTH_DB_ENABLED !== "true" ||
+      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "false") {
+    throw new Error("employee verifier configuration unavailable")
+  }
+
+  if (!sql) {
+    sql = postgres({
+      host, port: 6543, database: "postgres", username: user, password,
+      ssl: { ca, rejectUnauthorized: true, servername: host },
+      prepare: false, fetch_types: false, max: 2, connect_timeout: 5,
+      idle_timeout: 20, max_lifetime: 300,
+    })
+  }
+  return sql
+}
+
+// Call only after Auth has validated the token. Never accept these identifiers
+// directly from an untrusted request. The function grants no business permission.
+export async function verifyEmployeeSession(expectedSupabaseOrigin: string, userId: string, sessionId: string): Promise<boolean> {
+  if (!UUID.test(userId) || !UUID.test(sessionId)) return false
+  const client = getClient(expectedSupabaseOrigin)
+  try {
+    const rows = await client<{ allowed: boolean }[]>`
+      select case when current_user::text = ${ROLE}
+        then order_entry_security.verify_employee_session(${userId}::uuid, ${sessionId}::uuid)
+        else false end as allowed
+    `
+    return rows.length === 1 && rows[0]?.allowed === true
+  } catch {
+    // Do not disclose SQL errors, connection credentials or user identifiers.
+    throw new Error("employee session verification unavailable")
+  }
+}
