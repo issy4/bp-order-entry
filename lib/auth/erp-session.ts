@@ -52,7 +52,7 @@ export async function verifyErpAccessToken(token: string) {
   if (ttl <= 0) return null
   const allowed = await verifyEmployeeSession(config.supabaseOrigin, data.user.id, claims.session_id)
   if (allowed !== true) return null
-  return { ttl }
+  return { ttl, userId: data.user.id, sessionId: claims.session_id, supabaseOrigin: config.supabaseOrigin }
 }
 
 export async function getOrderErpSession() {
