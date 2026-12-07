@@ -1,6 +1,7 @@
 import "server-only"
 import { createClient } from "@supabase/supabase-js"
 import { cookies } from "next/headers"
+import { verifyEmployeeSession } from "./employee-session-db"
 
 export const ERP_SESSION_COOKIE = "__Host-oe_erp_access_token"
 
@@ -49,8 +50,7 @@ export async function verifyErpAccessToken(token: string) {
       !claims.session_id || !Number.isSafeInteger(claims.exp)) return null
   const ttl = Math.min(15 * 60, Math.floor(claims.exp! - Date.now() / 1000))
   if (ttl <= 0) return null
-  const { data: allowed, error: accessError } = await client.rpc("check_printing_schedule_access")
-  if (accessError) throw new Error("employee session verification unavailable")
+  const allowed = await verifyEmployeeSession(config.supabaseOrigin, data.user.id, claims.session_id)
   if (allowed !== true) return null
   return { ttl }
 }
