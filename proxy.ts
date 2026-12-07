@@ -10,7 +10,7 @@ export function proxy(request: NextRequest) {
       process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED === "false" &&
       !!allowedOrigin && request.nextUrl.origin === allowedOrigin &&
       !!testOrigin && process.env.NEXT_PUBLIC_SUPABASE_URL === testOrigin &&
-      (path === "/auth-test" || path === "/api/orders/auth/session" || path.startsWith("/_next/static/"))) {
+      (path === "/auth-test" || path === "/api/orders/auth/session" || path === "/api/orders/auth/permissions" || path.startsWith("/_next/static/"))) {
     return NextResponse.next()
   }
   return new NextResponse("業務画面は現在停止中です。認証連携を検証しています。", {
