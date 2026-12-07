@@ -1,32 +1,14 @@
-import { createAdminClient } from "@/lib/supabase/admin"
+import { NextRequest } from "next/server"
+import { authorizedRead, readJson } from "@/lib/auth/authorized-read"
+import { searchCustomers } from "@/lib/auth/employee-session-db"
 
-export async function GET(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url)
-    const query = searchParams.get("query") || ""
+export const dynamic = "force-dynamic"
 
-    const supabase = createAdminClient()
-
-    const { data, error } = await supabase
-      .from("customers")
-      .select("customer_code, customer_name")
-      .ilike("customer_name", `%${query}%`)
-      .limit(20)
-
-    if (error) {
-      console.error("[v0] Supabase error:", error)
-      return Response.json(
-        { error: "Failed to fetch customers" },
-        { status: 500 }
-      )
-    }
-
-    return Response.json({ customers: data || [] })
-  } catch (error) {
-    console.error("[v0] API error:", error)
-    return Response.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    )
-  }
+export async function GET(request: NextRequest) {
+  return authorizedRead(request, "customer.search", async session => {
+    const query = (request.nextUrl.searchParams.get("query") ?? "").trim()
+    if (query.length > 100) return readJson({ error: "Invalid search" }, 400)
+    if (!query) return readJson({ customers: [] })
+    return readJson({ customers: await searchCustomers(session, query) })
+  })
 }
