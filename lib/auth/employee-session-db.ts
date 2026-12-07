@@ -109,3 +109,31 @@ export function listOrders(session: ReadSession, query: string, offset: number) 
       order_entry_security.list_orders(${session.userId}::uuid,${session.sessionId}::uuid,${query},${offset}::integer) else null end as result
   `)
 }
+
+export type TestOrderInput = { orderNumber: string; customerId: string; salespersonId: string; productName: string; orderDate: string }
+
+export async function createTestOrder(session: ReadSession, input: TestOrderInput): Promise<{ status: string; id?: string }> {
+  const db = getClient(session.supabaseOrigin)
+  const rows = await db<{ result: { status: string; id?: string } | null }[]>`
+    select case when current_user::text = ${ROLE} then
+      order_entry_security.create_test_order(${session.userId}::uuid,${session.sessionId}::uuid,
+        ${input.orderNumber},${input.customerId}::uuid,${input.salespersonId}::uuid,${input.productName},${input.orderDate}::date)
+      else null end as result
+  `
+  if (rows.length !== 1 || !rows[0].result || typeof rows[0].result.status !== "string") throw new Error("invalid create response")
+  return rows[0].result
+}
+
+export type OrderDetail = OrderSummary & { customer_code: string | null; customer_id: string | null; salesperson_id: string | null; salesperson_name: string | null }
+
+export async function getOrderDetail(session: ReadSession, id: string): Promise<OrderDetail | null> {
+  const db = getClient(session.supabaseOrigin)
+  const rows = await db<{ result: { status: string; order?: OrderDetail | null } | null }[]>`
+    select case when current_user::text = ${ROLE} then
+      order_entry_security.get_order_detail(${session.userId}::uuid,${session.sessionId}::uuid,${id}::uuid) else null end as result
+  `
+  if (rows.length !== 1 || !rows[0].result) throw new Error("invalid detail response")
+  if (rows[0].result.status === "denied") throw new ReadPermissionDenied("Permission denied")
+  if (rows[0].result.status !== "ok" || rows[0].result.order === undefined) throw new Error("invalid detail response")
+  return rows[0].result.order
+}
