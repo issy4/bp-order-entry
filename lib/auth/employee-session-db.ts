@@ -46,3 +46,26 @@ export async function verifyEmployeeSession(expectedSupabaseOrigin: string, user
     throw new Error("employee session verification unavailable")
   }
 }
+
+const PERMISSIONS = ["customer.search", "salesperson.read", "order.read", "order.create", "file.read", "file.upload", "file.delete", "order.export"] as const
+export type OrderPermission = typeof PERMISSIONS[number]
+
+export async function getEmployeePermissions(expectedSupabaseOrigin: string, userId: string, sessionId: string): Promise<OrderPermission[]> {
+  if (!UUID.test(userId) || !UUID.test(sessionId)) return []
+  const client = getClient(expectedSupabaseOrigin)
+  try {
+    const rows = await client<{ permissions: unknown }[]>`
+      select case when current_user::text = ${ROLE}
+        then order_entry_security.get_employee_permissions(${userId}::uuid, ${sessionId}::uuid)
+        else array[]::text[] end as permissions
+    `
+    const values = rows[0]?.permissions
+    if (rows.length !== 1 || !Array.isArray(values) ||
+        !values.every(value => typeof value === "string" && (PERMISSIONS as readonly string[]).includes(value))) {
+      throw new Error("invalid permission result")
+    }
+    return values as OrderPermission[]
+  } catch {
+    throw new Error("employee permission verification unavailable")
+  }
+}
