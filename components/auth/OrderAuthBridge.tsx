@@ -12,6 +12,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
   const [message, setMessage] = useState("ERP-Proの認証を確認しています。")
   const [permissionMessage, setPermissionMessage] = useState("")
   const [permissions, setPermissions] = useState<string[]>([])
+  const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     const parent = window.opener
@@ -83,7 +84,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
         }
         verified = true
         setPhase("verified")
-        setMessage("社員認証を確認しました。読み取りテストを利用できます。")
+        setMessage("社員認証を確認しました。許可されたテスト業務を利用できます。")
       } catch { if (active && !revoked) fail("認証通信に失敗しました。") }
       finally { exchanging = false }
     }
@@ -156,13 +157,13 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
       )}
       {phase === "verified" && permissions.includes("customer.search") && permissions.includes("salesperson.read") && (
         <div className="space-y-3 text-left">
-          <h2 className="text-lg font-semibold">受注情報登録（入力テスト）</h2>
-          <p className="text-sm text-muted-foreground">顧客検索・担当者選択を確認できます。登録は停止中です。</p>
-          <OrderEntryForm previewOnly />
+          <h2 className="text-lg font-semibold">受注情報登録（テスト）</h2>
+          <p className="text-sm text-muted-foreground">テスト受注番号はTEST-で始めてください。添付ファイル・通知は停止中です。</p>
+          <OrderEntryForm previewOnly={!permissions.includes("order.create")} onCreated={() => setRevision(value => value + 1)} />
         </div>
       )}
-      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview />}
-      <p className="text-sm text-muted-foreground">この画面では受注登録・ファイル操作・通知は実行できません。</p>
+      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview revision={revision} />}
+      <p className="text-sm text-muted-foreground">この画面ではテスト受注のみ登録できます。ファイル操作・通知は実行できません。</p>
     </section>
   )
 }
