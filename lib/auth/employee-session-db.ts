@@ -137,3 +137,42 @@ export async function getOrderDetail(session: ReadSession, id: string): Promise<
   if (rows[0].result.status !== "ok" || rows[0].result.order === undefined) throw new Error("invalid detail response")
   return rows[0].result.order
 }
+
+export type FileRow = { id: string; file_name: string; file_size: number; created_at: string; available: boolean }
+export type PendingFile = { id: string; original_name: string; expected_size: number; expires_at: string; uploaded: boolean }
+type FileWorkflowResult = { status: string; id?: string; path?: string; ready?: boolean; files?: FileRow[]; pending?: PendingFile[]; file?: { path: string; name: string } | null }
+
+async function fileResult(run: () => PromiseLike<{ result: FileWorkflowResult | null }[]>): Promise<FileWorkflowResult> {
+  const rows = await run()
+  const result = rows[0]?.result
+  if (rows.length !== 1 || !result || typeof result.status !== "string") throw new Error("file workflow unavailable")
+  return result
+}
+export function reserveFileUpload(session: ReadSession, orderId: string, name: string, size: number) {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.reserve_file_upload(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid,${name},${size}::bigint) else null end as result
+  `)
+}
+export function finalizeFileUpload(session: ReadSession, id: string) {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.finalize_file_upload(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${id}::uuid) else null end as result
+  `)
+}
+export function listOrderFiles(session: ReadSession, orderId: string) {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.list_order_files(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid) else null end as result
+  `)
+}
+export function getFileDownload(session: ReadSession, id: string) {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.get_file_download(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${id}::uuid) else null end as result
+  `)
+}
