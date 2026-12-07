@@ -1,35 +1,10 @@
-import { NextResponse } from "next/server"
-import { createAdminClient } from "@/lib/supabase/admin"
+import { NextRequest } from "next/server"
+import { authorizedRead, readJson } from "@/lib/auth/authorized-read"
+import { listSalespeople } from "@/lib/auth/employee-session-db"
 
-export async function GET() {
-  try {
-    const supabase = createAdminClient()
+export const dynamic = "force-dynamic"
 
-    const { data, error } = await supabase
-      .from("users")
-      .select("user_code, name")
-      .eq("is_active", true)
-      .eq("is_sales_user", true)
-      .order("user_code", { ascending: true })
-
-    if (error) {
-      console.error("[get-sales-persons] Supabase error:", error)
-
-      return NextResponse.json(
-        { error: error.message },
-        { status: 500 }
-      )
-    }
-
-    return NextResponse.json({
-      users: data ?? [],
-    })
-  } catch (err) {
-    console.error("[get-sales-persons] Unexpected error:", err)
-
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    )
-  }
+export async function GET(request: NextRequest) {
+  return authorizedRead(request, "salesperson.read", async session =>
+    readJson({ users: await listSalespeople(session) }))
 }
