@@ -1,9 +1,9 @@
 "use client"
 
-import { useState, useCallback, useEffect } from "react"
+import { useState, useEffect } from "react"
 import { format } from "date-fns"
 import { ja } from "date-fns/locale"
-import { CalendarIcon, Upload, X, Search, CheckIcon, Loader2 } from "lucide-react"
+import { CalendarIcon, Search, CheckIcon, Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -41,7 +41,7 @@ interface FormData {
   customerCode: string
   customerName: string
   productName: string
-  create_user_code: string
+  salespersonId: string
   deliveryDate: Date | undefined
   attachments: File[]
 }
@@ -50,19 +50,19 @@ interface FormErrors {
   orderNumber?: string
   customerCode?: string
   productName?: string
-  create_user_code?: string
+  salespersonId?: string
   deliveryDate?: string
   attachments?: string
 }
 
-export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }) {
+export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?: boolean; onCreated?: (id: string) => void }) {
   const [formData, setFormData] = useState<FormData>({
     orderNumber: "",
     customerId: "",
     customerCode: "",
     customerName: "",
     productName: "",
-    create_user_code: "",
+    salespersonId: "",
     deliveryDate: undefined,
     attachments: [],
   })
@@ -70,12 +70,12 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
   const [errors, setErrors] = useState<FormErrors>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState<"idle" | "success" | "error">("idle")
+  const [submitError, setSubmitError] = useState("")
   const [customerSearch, setCustomerSearch] = useState("")
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false)
   const [filteredCustomers, setFilteredCustomers] = useState<Customer[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([])
-  const [isDragging, setIsDragging] = useState(false)
   const [salesError, setSalesError] = useState("")
   const [customerError, setCustomerError] = useState("")
 
@@ -121,8 +121,8 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
 
     if (!formData.orderNumber.trim()) {
       newErrors.orderNumber = "受注番号を入力してください"
-    } else if (!/^[A-Z0-9-]+$/i.test(formData.orderNumber)) {
-      newErrors.orderNumber = "英数字とハイフンのみ使用できます"
+    } else if (!/^TEST-[A-Z0-9-]{1,59}$/.test(formData.orderNumber.trim().toUpperCase())) {
+      newErrors.orderNumber = "TEST-で始まる英数字・ハイフンの番号を入力してください"
     }
 
     if (!formData.customerId) {
@@ -133,12 +133,12 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
       newErrors.productName = "製品名を入力してください"
     }
 
-    if (!formData.create_user_code) {
-      newErrors.create_user_code = "担当者を選択してください"
+    if (!formData.salespersonId) {
+      newErrors.salespersonId = "担当者を選択してください"
     }
 
     if (!formData.deliveryDate) {
-      newErrors.deliveryDate = "納品予定日を選択してください"
+      newErrors.deliveryDate = "受注日を選択してください"
     }
 
     setErrors(newErrors)
@@ -147,136 +147,39 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-
-    if (previewOnly) return
-    if (!validateForm()) return
-
+    if (previewOnly || isSubmitting || !validateForm()) return
     setIsSubmitting(true)
     setSubmitStatus("idle")
-
+    setSubmitError("")
     try {
-      // Submit form data with files
-      const submitData = new FormData()
-      submitData.append("orderNumber", formData.orderNumber)
-      submitData.append("customerId", formData.customerId)
-      submitData.append("customerCode", formData.customerCode)
-      submitData.append("customerName", formData.customerName)
-      submitData.append("productName", formData.productName)
-      submitData.append("create_user_code", formData.create_user_code)
-      submitData.append("deliveryDate", formData.deliveryDate ? format(formData.deliveryDate, "yyyy-MM-dd") : "")
-
-      // Append files directly to FormData
-      for (const file of formData.attachments) {
-        submitData.append("files", file)
-      }
-
-      const response = await fetch("/api/create-project", {
-        method: "POST",
-        body: submitData,
+      const response = await fetch("/api/orders/create", {
+        method: "POST", cache: "no-store", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderNumber: formData.orderNumber, customerId: formData.customerId,
+          salespersonId: formData.salespersonId, productName: formData.productName,
+          orderDate: formData.deliveryDate ? format(formData.deliveryDate, "yyyy-MM-dd") : "",
+        }),
       })
-
-      if (response.ok) {
+      const result = await response.json()
+      if (response.status === 201 && result.success === true && typeof result.id === "string") {
         setSubmitStatus("success")
-        // Reset form
-        setFormData({
-          orderNumber: "",
-          customerId: "",
-          customerCode: "",
-          customerName: "",
-          productName: "",
-          create_user_code: "",
-          deliveryDate: undefined,
-          attachments: [],
-        })
+        setFormData({ orderNumber: "", customerId: "", customerCode: "", customerName: "",
+          productName: "", salespersonId: "", deliveryDate: undefined, attachments: [] })
         setCustomerSearch("")
+        onCreated?.(result.id)
       } else {
         setSubmitStatus("error")
+        setSubmitError(response.status === 409 ? "同じ受注番号が登録されています。受注一覧を確認してください。" :
+          response.status === 401 || response.status === 403 ? "認証・登録権限を確認してください。" :
+          response.status === 400 ? "受注番号・顧客・担当者・受注日などを確認してください。" :
+          "登録結果を確認できません。再送信前に受注一覧を確認してください。")
       }
     } catch {
       setSubmitStatus("error")
-    } finally {
-      setIsSubmitting(false)
-    }
+      setSubmitError("通信に失敗しました。再送信前に受注一覧を確認してください。")
+    } finally { setIsSubmitting(false) }
   }
-
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || [])
-    if (files.length === 0) return
-
-    const validFiles = files.filter((file) => {
-      if (file.size > 10 * 1024 * 1024) {
-        setErrors((prev) => ({
-          ...prev,
-          attachments: `${file.name} は10MB以下である必要があります`,
-        }))
-        return false
-      }
-      return true
-    })
-
-    setFormData((prev) => ({
-      ...prev,
-      attachments: [...prev.attachments, ...validFiles],
-    }))
-
-    if (validFiles.length > 0) {
-      setErrors((prev) => ({ ...prev, attachments: undefined }))
-    }
-  }, [])
-
-  const handleDragEnter = useCallback((e: React.DragEvent<HTMLLabelElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragging(true)
-  }, [])
-
-  const handleDrop = useCallback((e: React.DragEvent<HTMLLabelElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragging(false)
-
-    const files = Array.from(e.dataTransfer.files || [])
-    if (files.length === 0) return
-
-    const validFiles = files.filter((file) => {
-      if (file.size > 10 * 1024 * 1024) {
-        setErrors((prev) => ({
-          ...prev,
-          attachments: `${file.name} は10MB以下である必要があります`,
-        }))
-        return false
-      }
-      return true
-    })
-
-    setFormData((prev) => ({
-      ...prev,
-      attachments: [...prev.attachments, ...validFiles],
-    }))
-
-    if (validFiles.length > 0) {
-      setErrors((prev) => ({ ...prev, attachments: undefined }))
-    }
-  }, [])
-
-  const handleDragOver = useCallback((e: React.DragEvent<HTMLLabelElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }, [])
-
-  const handleDragLeave = useCallback((e: React.DragEvent<HTMLLabelElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragging(false)
-  }, [])
-
-
-  const removeFile = useCallback((index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      attachments: prev.attachments.filter((_, i) => i !== index),
-    }))
-  }, [])
 
   return (
     <form onSubmit={handleSubmit} className="w-full">
@@ -288,6 +191,8 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
           </FieldLabel>
           <Input
             id="orderNumber"
+            placeholder="TEST-001"
+            maxLength={64}
             value={formData.orderNumber}
             onChange={(e) => {
               setFormData((prev) => ({ ...prev, orderNumber: e.target.value }))
@@ -408,23 +313,23 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
         </Field>
 
         {/* Sales Person */}
-        <Field data-invalid={!!errors.create_user_code}>
+        <Field data-invalid={!!errors.salespersonId}>
           <FieldLabel htmlFor="salesPerson">
             担当者 <span className="text-destructive">*</span>
           </FieldLabel>
 
           <Select
-            value={formData.create_user_code || ""}
+            value={formData.salespersonId || ""}
             onValueChange={(value) => {
               setFormData((prev) => ({
                 ...prev,
-                create_user_code: value
+                salespersonId: value
               }))
 
-              if (errors.create_user_code) {
+              if (errors.salespersonId) {
                 setErrors((prev) => ({
                   ...prev,
-                  create_user_code: undefined
+                  salespersonId: undefined
                 }))
               }
             }}
@@ -432,7 +337,7 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
             <SelectTrigger
               id="salesPerson"
               className="w-full"
-              aria-invalid={!!errors.create_user_code}
+              aria-invalid={!!errors.salespersonId}
             >
               <SelectValue placeholder="担当者を選択..." />
             </SelectTrigger>
@@ -442,7 +347,7 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
               {salesPersons?.map((person) => (
                 <SelectItem
                   key={person.id}
-                  value={String(person.user_code)}
+                  value={person.id}
                 >
                   {person.name}
                 </SelectItem>
@@ -452,8 +357,8 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
           </Select>
 
           {salesError && <FieldError>{salesError}</FieldError>}
-          {errors.create_user_code && (
-            <FieldError>{errors.create_user_code}</FieldError>
+          {errors.salespersonId && (
+            <FieldError>{errors.salespersonId}</FieldError>
           )}
         </Field>
 
@@ -497,90 +402,7 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
           {errors.deliveryDate && <FieldError>{errors.deliveryDate}</FieldError>}
         </Field>
 
-        {/* File Attachment */}
-        {previewOnly ? <p className="text-sm text-muted-foreground">添付ファイルは次工程で有効化します。</p> : <Field data-invalid={!!errors.attachments}>
-          <FieldLabel htmlFor="attachment">添付ファイル</FieldLabel>
-          {formData.attachments.length > 0 ? (
-            <div className="space-y-2">
-              {formData.attachments.map((file, index) => (
-                <div
-                  key={`${file.name}-${index}`}
-                  className="flex items-center gap-3 rounded-md border border-border bg-muted/30 px-4 py-3"
-                >
-                  <Upload className="size-5 text-muted-foreground shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{file.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => removeFile(index)}
-                    className="shrink-0"
-                  >
-                    <X className="size-4" />
-                    <span className="sr-only">ファイルを削除</span>
-                  </Button>
-                </div>
-              ))}
-              <label
-                htmlFor="attachment"
-                onDrop={handleDrop}
-                onDragOver={handleDragOver}
-                onDragEnter={handleDragEnter}
-                onDragLeave={handleDragLeave}
-                className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-4 py-8 transition-colors",
-                  isDragging
-                    ? "border-blue-500 bg-blue-50"
-                    : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
-                )}
-              >
-                <Upload className="size-6 text-muted-foreground" />
-                <p className="text-xs text-muted-foreground text-center">
-                  <span className="text-primary underline underline-offset-2">ファイルを追加</span>
-                </p>
-              </label>
-            </div>
-          ) : (
-            <label
-              htmlFor="attachment"
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragEnter={handleDragEnter}
-              onDragLeave={handleDragLeave}
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-4 py-8 transition-colors",
-                isDragging
-                  ? "border-blue-500 bg-blue-50"
-                  : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
-              )}
-            >
-              <Upload className="size-8 text-muted-foreground" />
-              <div className="text-center">
-                <p className="text-sm font-medium text-foreground">
-                  ファイルをドラッグ&ドロップ
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  または<span className="text-primary underline underline-offset-2">クリックして選択</span>
-                </p>
-              </div>
-              <p className="text-xs text-muted-foreground">最大10MB / ファイル</p>
-            </label>
-          )}
-          <input
-            id="attachment"
-            type="file"
-            multiple
-            className="sr-only"
-            onChange={handleFileChange}
-            accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-          />
-          {errors.attachments && <FieldError>{errors.attachments}</FieldError>}
-        </Field>}
+        <p className="text-sm text-muted-foreground">添付ファイルは次工程で有効化します。</p>
       </FieldGroup>
 
       {/* Submit Status Messages */}
@@ -591,7 +413,7 @@ export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }
       )}
       {submitStatus === "error" && (
         <div className="mt-6 rounded-md bg-destructive/10 border border-destructive/30 px-4 py-3 text-sm text-destructive">
-          受注の登録に失敗しました。もう一度お試しください。
+          {submitError || "受注の登録に失敗しました。"}
         </div>
       )}
 
