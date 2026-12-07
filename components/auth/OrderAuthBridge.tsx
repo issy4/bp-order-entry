@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { OrderEntryForm } from "@/components/order-entry-form"
+import { OrderListPreview } from "./OrderListPreview"
 
 const sessionPath = "/api/orders/auth/session"
 type Phase = "waiting" | "verified" | "denied"
@@ -81,7 +83,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
         }
         verified = true
         setPhase("verified")
-        setMessage("社員認証を確認しました。業務画面はまだ利用できません。")
+        setMessage("社員認証を確認しました。読み取りテストを利用できます。")
       } catch { if (active && !revoked) fail("認証通信に失敗しました。") }
       finally { exchanging = false }
     }
@@ -152,7 +154,15 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
           <p className="text-muted-foreground">権限の診断表示のみです。</p>
         </div>
       )}
-      <p className="text-sm text-muted-foreground">この画面では受注データの閲覧・登録・通知は実行できません。</p>
+      {phase === "verified" && permissions.includes("customer.search") && permissions.includes("salesperson.read") && (
+        <div className="space-y-3 text-left">
+          <h2 className="text-lg font-semibold">受注情報登録（入力テスト）</h2>
+          <p className="text-sm text-muted-foreground">顧客検索・担当者選択を確認できます。登録は停止中です。</p>
+          <OrderEntryForm previewOnly />
+        </div>
+      )}
+      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview />}
+      <p className="text-sm text-muted-foreground">この画面では受注登録・ファイル操作・通知は実行できません。</p>
     </section>
   )
 }
