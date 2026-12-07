@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { OrderFilesTest } from "./OrderFilesTest"
 
 type Row = { id: string; order_number: string | null; customer_name: string | null; product_name: string | null; sales_user_code: string | null; order_date: string | null }
 
 type Detail = Row & { customer_code: string | null; salesperson_name: string | null }
 
-export function OrderListPreview({ revision = 0 }: { revision?: number }) {
+export function OrderListPreview({ revision = 0, permissions, getAccessToken }: { revision?: number; permissions:string[];getAccessToken:()=>string|null }) {
   const [query, setQuery] = useState("")
   const [offset, setOffset] = useState(0)
   const [rows, setRows] = useState<Row[]>([])
@@ -88,7 +89,7 @@ export function OrderListPreview({ revision = 0 }: { revision?: number }) {
                 <dt>案件ID</dt><dd className="text-xs text-muted-foreground">{detail.id}</dd>
               </dl>
             )}
-          <p className="text-sm text-muted-foreground">案件フォルダのファイル操作は準備中です。</p>
+          {detail?.id === selectedId && permissions.includes("file.read") && <OrderFilesTest key={selectedId} orderId={selectedId} canUpload={permissions.includes("file.upload")} getAccessToken={getAccessToken} />}
         </section>
       )}
       <div className="flex justify-between">
