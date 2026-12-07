@@ -8,6 +8,8 @@ type Phase = "waiting" | "verified" | "denied"
 export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
   const [phase, setPhase] = useState<Phase>("waiting")
   const [message, setMessage] = useState("ERP-Proの認証を確認しています。")
+  const [permissionMessage, setPermissionMessage] = useState("")
+  const [permissions, setPermissions] = useState<string[]>([])
 
   useEffect(() => {
     const parent = window.opener
@@ -111,10 +113,45 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
     }
   }, [erpOrigin])
 
+  useEffect(() => {
+    setPermissions([])
+    setPermissionMessage("")
+    if (phase !== "verified") return
+    const controller = new AbortController()
+    let active = true
+    setPermissionMessage("受注業務の利用権限を確認しています。")
+    void fetch("/api/orders/auth/permissions", { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const result = await response.json()
+        if (!active) return
+        if (response.ok && Array.isArray(result.permissions) && result.permissions.every((p: unknown) => typeof p === "string")) {
+          setPermissions(result.permissions)
+          setPermissionMessage("受注業務の利用権限を確認しました。")
+        } else {
+          setPermissionMessage(response.status === 403 ? "受注業務の利用権限がありません。" : "利用権限を確認できません。")
+        }
+      }).catch(() => { if (active) setPermissionMessage("利用権限を確認できません。") })
+    return () => { active = false; controller.abort() }
+  }, [phase])
+
+  const permissionLabels: Record<string, string> = {
+    "customer.search": "顧客検索", "salesperson.read": "営業担当者取得",
+    "order.read": "受注閲覧", "order.create": "受注登録",
+    "file.read": "添付ファイル閲覧", "file.upload": "ファイル追加",
+    "file.delete": "ファイル削除", "order.export": "CSV出力",
+  }
+
   return (
     <section className="mx-auto max-w-lg space-y-4 rounded-xl border bg-card p-8 text-center">
       <h1 className="text-2xl font-bold">ERP-Pro 認証連携テスト</h1>
       <p role="status" className={phase === "verified" ? "text-green-700" : phase === "denied" ? "text-red-700" : "text-muted-foreground"}>{message}</p>
+      {phase === "verified" && (
+        <div className="space-y-2 rounded-md border p-4 text-sm">
+          <p role="status">{permissionMessage}</p>
+          {permissions.length > 0 && <ul className="space-y-1">{permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>}
+          <p className="text-muted-foreground">権限の診断表示のみです。</p>
+        </div>
+      )}
       <p className="text-sm text-muted-foreground">この画面では受注データの閲覧・登録・通知は実行できません。</p>
     </section>
   )
