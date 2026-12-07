@@ -141,12 +141,21 @@ export async function POST(request: NextRequest) {
       userName = userData.name
     }
 
+    // Notifications are opt-in and never sent by preview deployments.
+    if (process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "true" ||
+        process.env.VERCEL_ENV !== "production") {
+      return NextResponse.json({
+        success: true,
+        message: "受注が正常に登録されました",
+        data: { id: orderEntryId },
+      })
+    }
+
     // ==========================
     // 4. Google Chat通知
     // ==========================
 
-    const webhook =
-      "https://chat.googleapis.com/v1/spaces/AAQAy7VCo_4/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=xPtye6aANgfE2qeg17bmbgFgcVvUU2WuhfAvlM2nfJ4"
+    const webhook = process.env.ORDER_ENTRY_CHAT_WEBHOOK_URL
 
     const fileWidgets = uploadedFiles.map((file) => ({
       decoratedText: {
