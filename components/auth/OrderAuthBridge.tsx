@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { OrderEntryForm } from "@/components/order-entry-form"
 import { OrderListPreview } from "./OrderListPreview"
 
@@ -13,6 +13,8 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
   const [permissionMessage, setPermissionMessage] = useState("")
   const [permissions, setPermissions] = useState<string[]>([])
   const [revision, setRevision] = useState(0)
+  // Existing ERP token, held only in memory for direct Storage transfer.
+  const accessToken = useRef<string|null>(null)
 
   useEffect(() => {
     const parent = window.opener
@@ -28,6 +30,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
       if (revoked) return
       revoked = true
       verified = false
+      accessToken.current = null
       exchange.abort()
       if (active) {
         setPhase("denied")
@@ -82,6 +85,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
           fail(response.status === 503 ? "社員セッションを確認できません（接続設定を確認してください）。" : "認証が拒否されました。")
           return
         }
+        accessToken.current = data.accessToken
         verified = true
         setPhase("verified")
         setMessage("社員認証を確認しました。許可されたテスト業務を利用できます。")
@@ -110,6 +114,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
     }, 3000)
     return () => {
       active = false
+      accessToken.current = null
       exchange.abort()
       window.clearInterval(timer)
       window.removeEventListener("message", receive)
@@ -158,12 +163,12 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
       {phase === "verified" && permissions.includes("customer.search") && permissions.includes("salesperson.read") && (
         <div className="space-y-3 text-left">
           <h2 className="text-lg font-semibold">受注情報登録（テスト）</h2>
-          <p className="text-sm text-muted-foreground">テスト受注番号はTEST-で始めてください。添付ファイル・通知は停止中です。</p>
+          <p className="text-sm text-muted-foreground">テスト受注番号はTEST-で始めてください。添付は登録後の案件詳細から操作できます。通知は停止中です。</p>
           <OrderEntryForm previewOnly={!permissions.includes("order.create")} onCreated={() => setRevision(value => value + 1)} />
         </div>
       )}
-      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview revision={revision} />}
-      <p className="text-sm text-muted-foreground">この画面ではテスト受注のみ登録できます。ファイル操作・通知は実行できません。</p>
+      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview revision={revision} permissions={permissions} getAccessToken={()=>accessToken.current} />}
+      <p className="text-sm text-muted-foreground">テスト受注と案件フォルダのみ利用できます。削除・通知は停止中です。</p>
     </section>
   )
 }
