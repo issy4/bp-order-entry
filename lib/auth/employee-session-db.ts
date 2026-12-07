@@ -55,9 +55,9 @@ export async function getEmployeePermissions(expectedSupabaseOrigin: string, use
   const client = getClient(expectedSupabaseOrigin)
   try {
     const rows = await client<{ permissions: unknown }[]>`
-      select case when current_user::text = ${ROLE}
+      select to_jsonb(case when current_user::text = ${ROLE}
         then order_entry_security.get_employee_permissions(${userId}::uuid, ${sessionId}::uuid)
-        else array[]::text[] end as permissions
+        else array[]::text[] end) as permissions
     `
     const values = rows[0]?.permissions
     if (rows.length !== 1 || !Array.isArray(values) ||
