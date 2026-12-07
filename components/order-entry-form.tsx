@@ -24,17 +24,20 @@ import {
 import { Field, FieldLabel, FieldGroup, FieldError } from "@/components/ui/field"
 
 interface Customer {
-  customer_code: string
+  id: string
+  customer_code: string | null
   customer_name: string
 }
 
 interface SalesPerson {
+  id: string
   user_code: string
   name: string
 }
 
 interface FormData {
   orderNumber: string
+  customerId: string
   customerCode: string
   customerName: string
   productName: string
@@ -52,9 +55,10 @@ interface FormErrors {
   attachments?: string
 }
 
-export function OrderEntryForm() {
+export function OrderEntryForm({ previewOnly = true }: { previewOnly?: boolean }) {
   const [formData, setFormData] = useState<FormData>({
     orderNumber: "",
+    customerId: "",
     customerCode: "",
     customerName: "",
     productName: "",
@@ -72,47 +76,44 @@ export function OrderEntryForm() {
   const [isSearching, setIsSearching] = useState(false)
   const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([])
   const [isDragging, setIsDragging] = useState(false)
+  const [salesError, setSalesError] = useState("")
+  const [customerError, setCustomerError] = useState("")
 
-  // Load sales persons from Supabase on mount
   useEffect(() => {
-    const fetchSalesPersons = async () => {
-      try {
-        const response = await fetch("/api/get-sales-persons")
-        if (response.ok) {
-          const data = await response.json()
-          setSalesPersons(data.users || [])
-        }
-      } catch (error) {
-        console.error("[v0] Failed to fetch sales persons:", error)
-      }
-    }
-    fetchSalesPersons()
+    const controller = new AbortController()
+    let active = true
+    setSalesError("")
+    void fetch("/api/get-sales-persons", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error("sales request failed")
+        const data = await response.json()
+        if (active) setSalesPersons(Array.isArray(data.users) ? data.users : [])
+      })
+      .catch(() => { if (active) { setSalesPersons([]); setSalesError("担当者を取得できません。認証・権限をご確認ください。") } })
+    return () => { active = false; controller.abort() }
   }, [])
 
-  // Search customers from Supabase via API
   useEffect(() => {
-    const searchCustomers = async () => {
-      if (!customerSearch.trim()) {
-        setFilteredCustomers([])
-        return
-      }
-
-      setIsSearching(true)
-      try {
-        const response = await fetch(`/api/search-customers?query=${encodeURIComponent(customerSearch)}`)
-        if (response.ok) {
-          const data = await response.json()
-          setFilteredCustomers(data.customers || [])
-        }
-      } catch (error) {
-        console.error('[v0] Customer search error:', error)
-      } finally {
-        setIsSearching(false)
-      }
+    const controller = new AbortController()
+    let active = true
+    setFilteredCustomers([])
+    setCustomerError("")
+    if (!customerSearch.trim()) {
+      setIsSearching(false)
+      return
     }
-
-    const debounceTimer = setTimeout(searchCustomers, 300)
-    return () => clearTimeout(debounceTimer)
+    setIsSearching(true)
+    const debounceTimer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/search-customers?query=${encodeURIComponent(customerSearch)}`, { cache: "no-store", signal: controller.signal })
+        if (!response.ok) throw new Error("customer request failed")
+        const data = await response.json()
+        if (active) setFilteredCustomers(Array.isArray(data.customers) ? data.customers : [])
+      } catch {
+        if (active) setCustomerError("顧客検索に失敗しました。認証・権限をご確認ください。")
+      } finally { if (active) setIsSearching(false) }
+    }, 300)
+    return () => { active = false; clearTimeout(debounceTimer); controller.abort() }
   }, [customerSearch])
 
   const validateForm = (): boolean => {
@@ -124,7 +125,7 @@ export function OrderEntryForm() {
       newErrors.orderNumber = "英数字とハイフンのみ使用できます"
     }
 
-    if (!formData.customerCode) {
+    if (!formData.customerId) {
       newErrors.customerCode = "顧客を選択してください"
     }
 
@@ -147,6 +148,7 @@ export function OrderEntryForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
+    if (previewOnly) return
     if (!validateForm()) return
 
     setIsSubmitting(true)
@@ -156,11 +158,12 @@ export function OrderEntryForm() {
       // Submit form data with files
       const submitData = new FormData()
       submitData.append("orderNumber", formData.orderNumber)
+      submitData.append("customerId", formData.customerId)
       submitData.append("customerCode", formData.customerCode)
       submitData.append("customerName", formData.customerName)
       submitData.append("productName", formData.productName)
       submitData.append("create_user_code", formData.create_user_code)
-      submitData.append("deliveryDate", formData.deliveryDate?.toISOString() || "")
+      submitData.append("deliveryDate", formData.deliveryDate ? format(formData.deliveryDate, "yyyy-MM-dd") : "")
 
       // Append files directly to FormData
       for (const file of formData.attachments) {
@@ -177,6 +180,7 @@ export function OrderEntryForm() {
         // Reset form
         setFormData({
           orderNumber: "",
+          customerId: "",
           customerCode: "",
           customerName: "",
           productName: "",
@@ -304,16 +308,17 @@ export function OrderEntryForm() {
             <PopoverTrigger asChild>
               <Button
                 id="customer"
+                type="button"
                 variant="outline"
                 role="combobox"
                 aria-expanded={isCustomerDropdownOpen}
                 aria-invalid={!!errors.customerCode}
                 className={cn(
                   "w-full justify-between font-normal",
-                  !formData.customerCode && "text-muted-foreground"
+                  !formData.customerId && "text-muted-foreground"
                 )}
               >
-                {formData.customerCode ? (
+                {formData.customerId ? (
                   <span className="flex items-center gap-2">
                     <span className="text-muted-foreground text-xs">{formData.customerCode}</span>
                     <span>{formData.customerName}</span>
@@ -339,23 +344,26 @@ export function OrderEntryForm() {
                   <div className="flex items-center justify-center py-6">
                     <Loader2 className="size-4 animate-spin text-muted-foreground" />
                   </div>
+                ) : customerError ? (
+                  <p role="alert" className="p-3 text-sm text-destructive">{customerError}</p>
                 ) : filteredCustomers.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">
                     {customerSearch ? "該当する顧客が見つかりません" : "顧客を検索..."}
                   </p>
                 ) : (
-                  filteredCustomers.map((customer, index) => (
+                  filteredCustomers.map((customer) => (
                     <button
-                      key={`${customer.customer_code}-${customer.customer_name}-${index}`}
+                      key={customer.id}
                       type="button"
                       className={cn(
                         "relative flex w-full cursor-default select-none items-center rounded-sm py-2 px-2 text-sm outline-none hover:bg-accent hover:text-accent-foreground",
-                        formData.customerCode === customer.customer_code && "bg-accent"
+                        formData.customerId === customer.id && "bg-accent"
                       )}
                       onClick={() => {
                         setFormData((prev) => ({
                           ...prev,
-                          customerCode: customer.customer_code,
+                          customerId: customer.id,
+                          customerCode: customer.customer_code ?? "",
                           customerName: customer.customer_name,
                         }))
                         setIsCustomerDropdownOpen(false)
@@ -366,7 +374,7 @@ export function OrderEntryForm() {
                       <CheckIcon
                         className={cn(
                           "mr-2 size-4",
-                          formData.customerCode === customer.customer_code ? "opacity-100" : "opacity-0"
+                          formData.customerId === customer.id ? "opacity-100" : "opacity-0"
                         )}
                       />
                       <span className="text-muted-foreground text-xs mr-2">{customer.customer_code}</span>
@@ -433,7 +441,7 @@ export function OrderEntryForm() {
 
               {salesPersons?.map((person) => (
                 <SelectItem
-                  key={`${person.user_code}-${person.name}`}
+                  key={person.id}
                   value={String(person.user_code)}
                 >
                   {person.name}
@@ -443,6 +451,7 @@ export function OrderEntryForm() {
             </SelectContent>
           </Select>
 
+          {salesError && <FieldError>{salesError}</FieldError>}
           {errors.create_user_code && (
             <FieldError>{errors.create_user_code}</FieldError>
           )}
@@ -457,6 +466,7 @@ export function OrderEntryForm() {
             <PopoverTrigger asChild>
               <Button
                 id="deliveryDate"
+                type="button"
                 variant="outline"
                 aria-invalid={!!errors.deliveryDate}
                 className={cn(
@@ -488,7 +498,7 @@ export function OrderEntryForm() {
         </Field>
 
         {/* File Attachment */}
-        <Field data-invalid={!!errors.attachments}>
+        {previewOnly ? <p className="text-sm text-muted-foreground">添付ファイルは次工程で有効化します。</p> : <Field data-invalid={!!errors.attachments}>
           <FieldLabel htmlFor="attachment">添付ファイル</FieldLabel>
           {formData.attachments.length > 0 ? (
             <div className="space-y-2">
@@ -570,7 +580,7 @@ export function OrderEntryForm() {
             accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
           />
           {errors.attachments && <FieldError>{errors.attachments}</FieldError>}
-        </Field>
+        </Field>}
       </FieldGroup>
 
       {/* Submit Status Messages */}
@@ -587,14 +597,14 @@ export function OrderEntryForm() {
 
       {/* Submit Button */}
       <div className="mt-8 flex justify-center">
-        <Button type="submit" size="lg" disabled={isSubmitting} className="min-w-[160px]">
+        <Button type="submit" size="lg" disabled={previewOnly || isSubmitting} className="min-w-[160px]">
           {isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
               送信中...
             </>
           ) : (
-            "受注を登録"
+            previewOnly ? "受注登録（準備中）" : "受注を登録"
           )}
         </Button>
       </div>
