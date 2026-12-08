@@ -1,7 +1,7 @@
-export const sortKeys=["order_number","customer_name","product_name","order_date"] as const
+export const sortKeys=["order_number","customer_name","product_name","order_date","created_at"] as const
 export type SortKey=typeof sortKeys[number]
 export type OrderFilters={orderNumber:string;customerName:string;productName:string;salesUserCode:string;sort:SortKey;dir:"asc"|"desc"}
-export const defaultFilters:OrderFilters={orderNumber:"",customerName:"",productName:"",salesUserCode:"",sort:"order_date",dir:"desc"}
+export const defaultFilters:OrderFilters={orderNumber:"",customerName:"",productName:"",salesUserCode:"",sort:"created_at",dir:"desc"}
 export function parseOrderFilters(value:unknown):OrderFilters|null{
   if(!value||typeof value!=="object"||Array.isArray(value))return null
   const input=value as Record<string,unknown>
