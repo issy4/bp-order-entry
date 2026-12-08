@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { OrderFilesTest } from "./OrderFilesTest"
@@ -22,21 +22,26 @@ export function OrderListPreview({ revision = 0, permissions, getAccessToken }: 
   const [detailLoading, setDetailLoading] = useState(false)
   const [exporting,setExporting] = useState(false)
   const [exportError,setExportError] = useState("")
+  const csvRequest=useRef<AbortController|null>(null)
+  useEffect(()=>()=>{csvRequest.current?.abort()},[])
   async function downloadCsv() {
-    if(exporting || !permissions.includes("order.export")) return
+    if(exporting || csvRequest.current || !permissions.includes("order.export")) return
+    const controller=new AbortController()
+    csvRequest.current=controller
     setExporting(true);setExportError("")
     try {
-      const response=await fetch("/api/orders/export?"+new URLSearchParams({query}),{cache:"no-store",credentials:"same-origin"})
+      const response=await fetch("/api/orders/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query}),cache:"no-store",credentials:"same-origin",signal:controller.signal})
       if(!response.ok)throw new Error("export failed")
       const blob=await response.blob()
+      if(controller.signal.aborted)return
       const url=URL.createObjectURL(blob)
       try {
         const link=document.createElement("a")
         link.href=url;link.download="order-test.csv"
         document.body.appendChild(link);link.click();link.remove()
       } finally { setTimeout(()=>URL.revokeObjectURL(url),1000) }
-    } catch { setExportError("CSV出力に失敗しました。権限または検索条件をご確認ください。") }
-    finally {setExporting(false)}
+    } catch { if(!controller.signal.aborted)setExportError("CSV出力に失敗しました。権限または検索条件をご確認ください。") }
+    finally {if(csvRequest.current===controller)csvRequest.current=null;if(!controller.signal.aborted)setExporting(false)}
   }
 
   useEffect(() => {
