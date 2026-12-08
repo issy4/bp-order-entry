@@ -96,6 +96,40 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   function supportsPreview(name:string){return /\.(pdf|png|jpg|jpeg)$/i.test(name)}
   function displaySize(size:number){return size>=1048576?(size/1048576).toFixed(1)+" MB":(size/1024).toFixed(1)+" KB"}
   function displayDate(date:string){const d=new Date(date);return Number.isNaN(d.getTime())?"-":new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d)}
+  async function fetchAuthorizedFile(file:FileRow,signal:AbortSignal){
+    const max=50*1024*1024
+    if(!file.available||!Number.isSafeInteger(file.file_size)||file.file_size<1||file.file_size>max)throw Error("invalid file size")
+    const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id}),{cache:"no-store",credentials:"same-origin",signal})
+    if(!response.ok)throw Error("file authorization failed")
+    const data=await response.json()
+    const path=data.path
+    const uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    if(typeof path!=="string"||!new RegExp("^"+uuid+"/"+uuid+"[.](pdf|ai|eps|zip|jpg|jpeg|png|xlsx)$","i").test(path)||!path.startsWith(orderId+"/")||!path.split("/")[1].startsWith(file.id+".")||data.name!==file.file_name)throw Error("invalid file identity")
+    const origin=process.env.NEXT_PUBLIC_SUPABASE_URL
+    const apiKey=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    const token=getAccessToken()
+    if(!origin||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!apiKey||!token)throw Error("missing authentication")
+    const binary=await fetch(origin+"/storage/v1/object/authenticated/order-files/"+path,{
+      method:"GET",headers:{apikey:apiKey,Authorization:"Bearer "+token},
+      credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal,
+    })
+    if(!binary.ok||!binary.body)throw Error("file unavailable")
+    const reader=binary.body.getReader()
+    const chunks:Uint8Array<ArrayBuffer>[]=[]
+    let size=0
+    try{
+      while(true){
+        const {done,value}=await reader.read()
+        if(done)break
+        size+=value.byteLength
+        if(size>file.file_size||size>max){await reader.cancel();throw Error("file exceeds expected size")}
+        chunks.push(new Uint8Array(value))
+      }
+    }finally{reader.releaseLock()}
+    if(size!==file.file_size||signal.aborted||!getAccessToken())throw Error("file verification failed")
+    return new Blob(chunks,{type:"application/octet-stream"})
+  }
+
   async function openPreview(file:FileRow){
     if(!ready||operation.current||!supportsPreview(file.file_name)||!file.available)return
     const isPdf=/\.pdf$/i.test(file.file_name)
@@ -111,14 +145,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     let displayed=false
     const ctl=new AbortController();operation.current=ctl;setBusy(true);setError("");closePreview()
     try{
-      const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id}),{cache:"no-store",credentials:"same-origin",signal:ctl.signal})
-      if(!response.ok)throw Error("preview unavailable")
-      const data=await response.json();const url=new URL(data.url)
-      if(url.origin!==process.env.NEXT_PUBLIC_SUPABASE_URL||!url.pathname.startsWith("/storage/v1/object/sign/order-files/"))throw Error("invalid URL")
-      const binary=await fetch(url.href,{credentials:"omit",cache:"no-store",redirect:"error",signal:ctl.signal})
-      if(!binary.ok)throw Error("preview unavailable")
-      const blob=await binary.blob()
-      if(blob.size!==file.file_size||blob.size>50*1024*1024)throw Error("size mismatch")
+      const blob=await fetchAuthorizedFile(file,ctl.signal)
       const bytes=new Uint8Array(await blob.slice(0,8).arrayBuffer())
       const ext=file.file_name.split(".").pop()?.toLowerCase()
       let type=""
@@ -161,32 +188,21 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     }
   }
 
-  async function download(id:string) {
-    if(!ready || operation.current)return
-    const controller=new AbortController()
-    operation.current=controller
+  async function download(file:FileRow) {
+    if(!ready||operation.current)return
+    const controller=new AbortController();operation.current=controller
     setBusy(true);setError("");setNotice("")
     try{
-      const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id}),{
-        cache:"no-store",credentials:"same-origin",signal:controller.signal,
-      })
-      if(!response.ok)throw new Error("download unavailable")
-      const data=await response.json()
-      const url=new URL(data.url)
-      if(url.origin!==process.env.NEXT_PUBLIC_SUPABASE_URL ||
-         !url.pathname.startsWith("/storage/v1/object/sign/order-files/"))throw new Error("invalid signed URL")
-      if(!controller.signal.aborted){
+      const blob=await fetchAuthorizedFile(file,controller.signal)
+      if(controller.signal.aborted)return
+      const url=URL.createObjectURL(blob)
+      try{
         const link=document.createElement("a")
-        link.href=url.href
-        link.rel="noreferrer"
-        link.referrerPolicy="no-referrer"
+        link.href=url;link.download=file.file_name;link.rel="noreferrer"
         document.body.appendChild(link);link.click();link.remove()
-      }
+      }finally{window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
     }catch{if(!controller.signal.aborted)setError("ファイルをダウンロードできません。")}
-    finally{
-      if(operation.current===controller)operation.current=null
-      if(!controller.signal.aborted)setBusy(false)
-    }
+    finally{if(operation.current===controller)operation.current=null;if(!controller.signal.aborted)setBusy(false)}
   }
 
   return <div className="space-y-6">
@@ -202,7 +218,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
        <TableCell>{displaySize(file.file_size)}</TableCell><TableCell>{displayDate(file.created_at)}</TableCell>
        <TableCell><div className="flex justify-end gap-1">
          <Button type="button" size="icon" variant="ghost" title={supportsPreview(file.file_name)?"プレビュー":"この形式はダウンロードのみ"} aria-label="プレビュー" disabled={busy||!ready||!file.available||!supportsPreview(file.file_name)} onClick={()=>void openPreview(file)}><Eye className="size-4"/></Button>
-         <Button type="button" size="icon" variant="ghost" title="ダウンロード" aria-label="ダウンロード" disabled={busy||!ready||!file.available} onClick={()=>void download(file.id)}><Download className="size-4"/></Button>
+         <Button type="button" size="icon" variant="ghost" title="ダウンロード" aria-label="ダウンロード" disabled={busy||!ready||!file.available} onClick={()=>void download(file)}><Download className="size-4"/></Button>
          {file.can_manage&&<Button type="button" size="icon" variant="ghost" className="text-destructive" title="ごみ箱へ移動" aria-label="ごみ箱へ移動" disabled={busy||!ready} onClick={()=>void manage(file.id,"trash")}><Trash2 className="size-4"/></Button>}
        </div></TableCell>
      </TableRow>)}</TableBody></Table></div>}
