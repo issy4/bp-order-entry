@@ -20,6 +20,25 @@ export function OrderListPreview({ revision = 0, permissions, getAccessToken }: 
   const [detail, setDetail] = useState<Detail | null>(null)
   const [detailError, setDetailError] = useState("")
   const [detailLoading, setDetailLoading] = useState(false)
+  const [exporting,setExporting] = useState(false)
+  const [exportError,setExportError] = useState("")
+  async function downloadCsv() {
+    if(exporting || !permissions.includes("order.export")) return
+    setExporting(true);setExportError("")
+    try {
+      const response=await fetch("/api/orders/export?"+new URLSearchParams({query}),{cache:"no-store",credentials:"same-origin"})
+      if(!response.ok)throw new Error("export failed")
+      const blob=await response.blob()
+      const url=URL.createObjectURL(blob)
+      try {
+        const link=document.createElement("a")
+        link.href=url;link.download="order-test.csv"
+        document.body.appendChild(link);link.click();link.remove()
+      } finally { setTimeout(()=>URL.revokeObjectURL(url),1000) }
+    } catch { setExportError("CSV出力に失敗しました。権限または検索条件をご確認ください。") }
+    finally {setExporting(false)}
+  }
+
   useEffect(() => {
     let active = true
     const controller = new AbortController()
@@ -62,7 +81,8 @@ export function OrderListPreview({ revision = 0, permissions, getAccessToken }: 
 
   return (
     <section className="w-full space-y-4 rounded-lg border bg-card p-4 text-left">
-      <h2 className="text-lg font-semibold">受注一覧（テスト）</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">受注一覧（テスト）</h2>{permissions.includes("order.export")&&<Button type="button" size="sm" variant="outline" disabled={exporting} onClick={()=>void downloadCsv()}>{exporting?"出力中...":"CSV出力"}</Button>}</div>
+      {exportError&&<p role="alert" className="text-sm text-destructive">{exportError}</p>}
       <Input aria-label="受注検索" placeholder="受注番号・顧客名・品名で検索" value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setOffset(0) }} />
       {loading ? <p role="status">取得中...</p> : error ? <p role="alert" className="text-destructive">{error}</p> :
         rows.length === 0 ? <p className="text-muted-foreground">該当する受注はありません。</p> :
