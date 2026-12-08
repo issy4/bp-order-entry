@@ -112,12 +112,12 @@ export function listOrders(session: ReadSession, query: string, offset: number) 
 
 export type TestOrderInput = { orderNumber: string; customerId: string; salespersonId: string; productName: string; orderDate: string }
 
-export async function createTestOrder(session: ReadSession, input: TestOrderInput): Promise<{ status: string; id?: string }> {
+export async function createTestOrder(session: ReadSession, input: TestOrderInput & {expectedFiles:number}): Promise<{ status: string; id?: string }> {
   const db = getClient(session.supabaseOrigin)
   const rows = await db<{ result: { status: string; id?: string } | null }[]>`
     select case when current_user::text = ${ROLE} then
-      order_entry_security.create_test_order(${session.userId}::uuid,${session.sessionId}::uuid,
-        ${input.orderNumber},${input.customerId}::uuid,${input.salespersonId}::uuid,${input.productName},${input.orderDate}::date)
+      order_entry_security.create_test_order_with_notification(${session.userId}::uuid,${session.sessionId}::uuid,
+        ${input.orderNumber},${input.customerId}::uuid,${input.salespersonId}::uuid,${input.productName},${input.orderDate}::date,${input.expectedFiles}::integer)
       else null end as result
   `
   if (rows.length !== 1 || !rows[0].result || typeof rows[0].result.status !== "string") throw new Error("invalid create response")
@@ -215,4 +215,11 @@ export function exportFilteredTestOrders(session:ReadSession,filters:OrderFilter
  return readResult<FilteredOrder>(()=>db<{result:unknown}[]>`
  select case when current_user::text=${ROLE} then order_entry_security.export_filtered_test_orders(${session.userId}::uuid,${session.sessionId}::uuid,${db.json(filters)}::jsonb) else null end as result
  `)
+}
+
+export async function completeTestOrderNotification(session:ReadSession,orderId:string):Promise<{status:string}>{
+ const db=getClient(session.supabaseOrigin)
+ const rows=await db<{result:{status:string}|null}[]>`select case when current_user::text=${ROLE} then order_entry_security.complete_test_order_notification(${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid) else null end as result`
+ if(rows.length!==1||!rows[0].result||typeof rows[0].result.status!=="string")throw new Error("notification preparation unavailable")
+ return rows[0].result
 }
