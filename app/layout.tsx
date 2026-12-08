@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 import { Noto_Sans_JP } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
+import { authTestConfig } from '@/lib/auth/erp-session'
+import { OrderAuthProvider } from '@/components/auth/OrderAuthBridge'
+export const dynamic='force-dynamic'
 
 const notoSansJP = Noto_Sans_JP({
   subsets: ["latin"],
@@ -37,10 +40,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const config=authTestConfig()
   return (
     <html lang="ja">
       <body className={`${notoSansJP.variable} font-sans antialiased`}>
-        {children}
+        {config ? <OrderAuthProvider erpOrigin={config.erpOrigin}>{children}</OrderAuthProvider> : <main className="p-8 text-center">受注登録システムは利用できません。</main>}
         <Analytics />
       </body>
     </html>
