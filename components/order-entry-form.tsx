@@ -81,6 +81,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
   const [salesError, setSalesError] = useState("")
   const [customerError, setCustomerError] = useState("")
   const [createdId,setCreatedId]=useState<string|null>(null)
+  const [notificationStatus,setNotificationStatus]=useState("")
   const [attachmentStatus,setAttachmentStatus]=useState<{name:string;state:string}[]>([])
   const [dragging,setDragging]=useState(false)
   const fileInput=useRef<HTMLInputElement>(null)
@@ -179,6 +180,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
           orderNumber: formData.orderNumber, customerId: formData.customerId,
           salespersonId: formData.salespersonId, productName: formData.productName,
           orderDate: formData.deliveryDate ? format(formData.deliveryDate, "yyyy-MM-dd") : "",
+          expectedFiles: attachments.length,
         }),
       })
       const result = await response.json()
@@ -196,7 +198,14 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
             if(!controller.signal.aborted)setAttachmentStatus(prev=>prev.map((s,i)=>i===index?{...s,state:"要確認（案件フォルダで確認）"}:s))
           }
         }
-        if(!controller.signal.aborted)onCreated?.(result.id)
+        if(!controller.signal.aborted){
+          try{
+            const notification=await fetch("/api/orders/notifications/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderId:result.id}),cache:"no-store",credentials:"same-origin",signal:controller.signal})
+            const state=await notification.json()
+            if(!controller.signal.aborted)setNotificationStatus(notification.ok&&state.status==="ready"?"通知準備完了（テスト環境では送信停止中）":notification.ok&&state.status==="needs_review"?"添付ファイルの確認が必要です。通知は保留されています。":"通知準備状況を確認できません。受注は登録済みです。")
+          }catch{if(!controller.signal.aborted)setNotificationStatus("通知準備状況を確認できません。受注は登録済みです。")}
+          if(!controller.signal.aborted)onCreated?.(result.id)
+        }
       } else {
         setSubmitStatus("error")
         setSubmitError(response.status === 409 ? "同じ受注番号が登録されています。受注一覧を確認してください。" :
@@ -461,6 +470,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
         </div>
       )}
 
+      {createdId&&notificationStatus&&<p role="status" className="mt-3 text-sm text-muted-foreground">{notificationStatus}</p>}
       {createdId&&attachmentStatus.length>0&&<ul className="mt-3 space-y-1 text-sm">{attachmentStatus.map((item,index)=><li key={index} className="break-all">{item.name}：{item.state}</li>)}</ul>}
       {createdId&&!isSubmitting&&<div className="mt-4 flex flex-wrap gap-2"><Button type="button" asChild variant="outline"><Link prefetch={false} href={"/orders/"+encodeURIComponent(createdId)}>案件詳細へ</Link></Button><Button type="button" asChild variant="outline"><Link prefetch={false} href="/">続けて登録</Link></Button></div>}
       {/* Submit Button */}
