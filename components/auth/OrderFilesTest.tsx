@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "@/components/ui/table"
 import { Eye, Download, Trash2, Upload, X } from "lucide-react"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { uploadOrderAttachment, validOrderFile } from "@/lib/order-attachment-client"
 
 type FileRow = { id:string; file_name:string; file_size:number; created_at:string; available:boolean; trashed_at:string|null; can_manage:boolean }
@@ -20,6 +21,13 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   const [loading,setLoading] = useState(true)
   const [busy,setBusy] = useState(false)
   const [dragging,setDragging]=useState(false)
+  const [selection,setSelection]=useState<File[]>([])
+  const pdfTabs=useRef(new Map<Window,string>())
+  useEffect(()=>{
+    const tabs=pdfTabs.current
+    const timer=window.setInterval(()=>{for(const [tab,url] of tabs){if(tab.closed){URL.revokeObjectURL(url);tabs.delete(tab)}}},5000)
+    return ()=>{window.clearInterval(timer);for(const url of tabs.values())URL.revokeObjectURL(url);tabs.clear()}
+  },[])
   const [preview,setPreview]=useState<{name:string;url:string;type:string}|null>(null)
   const previewUrl=useRef<string|null>(null)
   function closePreview(){if(previewUrl.current)URL.revokeObjectURL(previewUrl.current);previewUrl.current=null;setPreview(null)}
@@ -51,6 +59,15 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
 
   useEffect(()=>()=>{operation.current?.abort()},[])
 
+  function confirmSelection(selected:File[]){
+    if(!canUpload||!ready||loading||busy||operation.current||selection.length||!selected.length)return
+    setError("");setNotice("")
+    if(selected.length>10||selected.some(file=>!validOrderFile(file))){
+      setError("許可形式・サイズ（50MB以下）・件数（10件まで）をご確認ください。");return
+    }
+    setSelection(selected)
+  }
+
   async function upload(selected:File[]){
     if(!canUpload||!ready||!selected.length||operation.current)return
     if(selected.length>10||selected.some(file=>!validOrderFile(file))){
@@ -81,6 +98,17 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   function displayDate(date:string){const d=new Date(date);return Number.isNaN(d.getTime())?"-":new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d)}
   async function openPreview(file:FileRow){
     if(!ready||operation.current||!supportsPreview(file.file_name)||!file.available)return
+    const isPdf=/\.pdf$/i.test(file.file_name)
+    // Open synchronously in the click gesture to avoid asynchronous popup blocking.
+    let tab:Window|null=null
+    if(isPdf){
+      tab=window.open("about:blank","_blank")
+      if(!tab){setError("別タブを開けません。ポップアップを許可してください。");return}
+      tab.opener=null
+      tab.document.title="PDFを取得しています"
+      tab.document.body.textContent="PDFを取得しています…"
+    }
+    let displayed=false
     const ctl=new AbortController();operation.current=ctl;setBusy(true);setError("");closePreview()
     try{
       const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id}),{cache:"no-store",credentials:"same-origin",signal:ctl.signal})
@@ -100,9 +128,13 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
       if(!type)throw Error("unsupported preview content")
       if(ctl.signal.aborted)return
       const local=URL.createObjectURL(new Blob([blob],{type}))
-      previewUrl.current=local;setPreview({name:file.file_name,url:local,type})
+      if(isPdf){
+        if(!tab||tab.closed){URL.revokeObjectURL(local);throw Error("preview tab closed")}
+        try{tab.location.replace(local);pdfTabs.current.set(tab,local);displayed=true}
+        catch(error){URL.revokeObjectURL(local);throw error}
+      }else{previewUrl.current=local;setPreview({name:file.file_name,url:local,type})}
     }catch{if(!ctl.signal.aborted)setError("プレビューを表示できません。ダウンロードしてご確認ください。")}
-    finally{if(operation.current===ctl)operation.current=null;if(!ctl.signal.aborted)setBusy(false)}
+    finally{if(tab&&!displayed&&!tab.closed)tab.close();if(operation.current===ctl)operation.current=null;if(!ctl.signal.aborted)setBusy(false)}
   }
 
   async function manage(fileId:string, action:"trash"|"restore"|"recover") {
@@ -176,7 +208,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
      </TableRow>)}</TableBody></Table></div>}
     {preview&&<div role="region" aria-label="ファイルプレビュー" className="space-y-3 rounded-md border p-3">
       <div className="flex items-center gap-2"><span className="min-w-0 flex-1 break-all font-medium">{preview.name}</span><Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={closePreview}><X className="size-4"/></Button></div>
-      {preview.type.startsWith("image/")?<img src={preview.url} alt={preview.name} className="mx-auto max-h-[65vh] max-w-full object-contain"/>:<><iframe title={preview.name} src={preview.url} sandbox="" referrerPolicy="no-referrer" className="h-[65vh] w-full rounded border"/><a href={preview.url} target="_blank" rel="noopener noreferrer" className="text-primary underline text-sm">PDFが表示されない場合は新しいタブで開く</a></>}
+      <img src={preview.url} alt={preview.name} className="mx-auto max-h-[65vh] max-w-full object-contain"/>
     </div>}
     {files.some(file=>file.trashed_at)&&<div className="space-y-2 rounded border p-2 text-sm">
       <p className="font-semibold">ごみ箱（完全削除なし）</p>
@@ -195,15 +227,30 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
       <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">許可形式: pdf, ai, eps, zip, jpg, jpeg, png / 最大サイズ: 50MB</div>
       <div className={"rounded-lg border-2 border-dashed bg-muted/20 p-8 text-center "+(dragging?"border-primary bg-muted/50":"")}
         onDragOver={e=>{e.preventDefault();if(!busy&&ready)setDragging(true)}} onDragLeave={()=>setDragging(false)}
-        onDrop={e=>{e.preventDefault();setDragging(false);if(!busy&&ready)void upload(Array.from(e.dataTransfer.files))}}>
+        onDrop={e=>{e.preventDefault();setDragging(false);if(!busy&&ready)confirmSelection(Array.from(e.dataTransfer.files))}}>
         <button type="button" disabled={busy||loading||!ready} onClick={()=>input.current?.click()} className="w-full disabled:opacity-50">
           <Upload className="mx-auto mb-3 size-8"/>
           <p className="font-medium">{busy?"処理中...":"ドラッグ＆ドロップ またはクリック"}</p>
           <p className="mt-1 text-sm text-muted-foreground">ファイルを選択して追加できます</p>
         </button>
-        <input ref={input} type="file" multiple accept=".pdf,.ai,.eps,.zip,.jpg,.jpeg,.png" className="hidden" disabled={busy||loading||!ready} onChange={e=>{const selected=Array.from(e.target.files??[]);e.target.value="";void upload(selected)}}/>
+        <input ref={input} type="file" multiple accept=".pdf,.ai,.eps,.zip,.jpg,.jpeg,.png" className="hidden" disabled={busy||loading||!ready} onChange={e=>{const selected=Array.from(e.target.files??[]);e.target.value="";confirmSelection(selected)}}/>
       </div>
     </CardContent></Card>}
+    <AlertDialog open={selection.length>0} onOpenChange={open=>{if(!open)setSelection([])}}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>ファイル登録の確認</AlertDialogTitle>
+          <AlertDialogDescription>次の{selection.length}件のファイルをこの案件に登録しますか？</AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="max-h-[45vh] overflow-auto divide-y rounded-md border text-sm">
+          {selection.map((file,index)=><li key={index} className="flex items-center gap-3 p-3"><span className="min-w-0 flex-1 break-all">{file.name}</span><span className="shrink-0 text-muted-foreground">{displaySize(file.size)}</span></li>)}
+        </ul>
+        <AlertDialogFooter>
+          <AlertDialogCancel>キャンセル</AlertDialogCancel>
+          <AlertDialogAction disabled={busy||loading||!ready||!canUpload||!selection.length} onClick={()=>{const approved=[...selection];setSelection([]);void upload(approved)}}>登録する</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <Button type="button" size="sm" variant="ghost" disabled={busy||loading} onClick={()=>{closePreview();setError("");setRevision(v=>v+1)}}>一覧を更新</Button>
   </div>
 }
