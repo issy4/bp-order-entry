@@ -41,7 +41,7 @@ export function OrdersScreen({permissions}:{permissions:string[]}){
   const ctl=new AbortController();csv.current=ctl;setExporting(true);setError("")
   try{
    const r=await fetch("/api/orders/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(filters),credentials:"same-origin",cache:"no-store",signal:ctl.signal})
-   if(!r.ok)throw Error(r.status===422?"検索条件を絞り込んでください（上限1,000件）。":"CSV出力に失敗しました。")
+   if(!r.ok)throw Error(r.status===422?"検索条件を絞り込んでください（上限5,000件または3MiB）。":"CSV出力に失敗しました。")
    const blob=await r.blob();if(ctl.signal.aborted)return
    const url=URL.createObjectURL(blob)
    try{const a=document.createElement("a");a.href=url;a.download="order-test.csv";document.body.appendChild(a);a.click();a.remove()}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
