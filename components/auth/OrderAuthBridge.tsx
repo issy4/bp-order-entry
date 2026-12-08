@@ -168,7 +168,7 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
         </div>
       )}
       {phase === "verified" && permissions.includes("order.read") && <OrderListPreview revision={revision} permissions={permissions} getAccessToken={()=>accessToken.current} />}
-      <p className="text-sm text-muted-foreground">テスト受注と案件フォルダのみ利用できます。削除・通知は停止中です。</p>
+      <p className="text-sm text-muted-foreground">テスト受注と案件フォルダを利用できます。完全削除・通知は停止中です。</p>
     </section>
   )
 }
