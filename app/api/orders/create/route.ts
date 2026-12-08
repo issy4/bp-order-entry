@@ -24,12 +24,12 @@ export async function POST(request: NextRequest) {
     try { body = JSON.parse(text) } catch { return readJson({ error: "Invalid JSON" }, 400) }
     if (!body || typeof body !== "object" || Array.isArray(body)) return readJson({ error: "Invalid input" }, 400)
     const input = body as Record<string, unknown>
-    const { orderNumber, customerId, salespersonId, productName, orderDate } = input
-    if (Object.keys(input).length !== 5 || typeof orderNumber !== "string" || !/^TEST-[A-Z0-9-]{1,59}$/.test(orderNumber.trim().toUpperCase()) ||
+    const { orderNumber, customerId, salespersonId, productName, orderDate, expectedFiles } = input
+    if (Object.keys(input).length !== 6 || typeof expectedFiles !== 'number' || !Number.isInteger(expectedFiles) || expectedFiles<0 || expectedFiles>10 || typeof orderNumber !== "string" || !/^TEST-[A-Z0-9-]{1,59}$/.test(orderNumber.trim().toUpperCase()) ||
         typeof customerId !== "string" || !UUID.test(customerId) || typeof salespersonId !== "string" || !UUID.test(salespersonId) ||
         typeof productName !== "string" || !productName.trim() || productName.trim().length > 200 ||
         typeof orderDate !== "string" || !validDate(orderDate)) return readJson({ error: "入力内容を確認してください。受注番号はTEST-で始めてください。" }, 400)
-    const result = await createTestOrder(session, { orderNumber, customerId, salespersonId, productName, orderDate })
+    const result = await createTestOrder(session, { orderNumber, customerId, salespersonId, productName, orderDate, expectedFiles })
     if (result.status === "created" && typeof result.id === "string" && UUID.test(result.id))
       return readJson({ success: true, id: result.id }, 201)
     if (result.status === "duplicate") return readJson({ error: "同じ受注番号が登録されています。受注一覧を確認してください。" }, 409)
