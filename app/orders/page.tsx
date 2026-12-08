@@ -5,5 +5,5 @@ export const dynamic="force-dynamic"
 export default function Page(){
  const config=authTestConfig()
  if(!config)notFound()
- return <OrderAuthBridge erpOrigin={config.erpOrigin} view="list"/>
+ return <OrderAuthBridge view="list"/>
 }
