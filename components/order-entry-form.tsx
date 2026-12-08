@@ -1,11 +1,12 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { format } from "date-fns"
 import { ja } from "date-fns/locale"
-import { CalendarIcon, Search, CheckIcon, Loader2 } from "lucide-react"
+import { CalendarIcon, Search, CheckIcon, Loader2, Upload, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { uploadOrderAttachment, validOrderFile } from "@/lib/order-attachment-client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Calendar } from "@/components/ui/calendar"
@@ -55,7 +56,7 @@ interface FormErrors {
   attachments?: string
 }
 
-export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?: boolean; onCreated?: (id: string) => void }) {
+export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = false, getAccessToken = () => null }: { previewOnly?: boolean; onCreated?: (id: string) => void; canUpload?: boolean; getAccessToken?:()=>string|null }) {
   const [formData, setFormData] = useState<FormData>({
     orderNumber: "",
     customerId: "",
@@ -78,6 +79,19 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
   const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([])
   const [salesError, setSalesError] = useState("")
   const [customerError, setCustomerError] = useState("")
+  const [createdId,setCreatedId]=useState<string|null>(null)
+  const [attachmentStatus,setAttachmentStatus]=useState<{name:string;state:string}[]>([])
+  const [dragging,setDragging]=useState(false)
+  const fileInput=useRef<HTMLInputElement>(null)
+  const operation=useRef<AbortController|null>(null)
+  useEffect(()=>()=>operation.current?.abort(),[])
+  function addFiles(files:File[]){
+    if(!canUpload||previewOnly||isSubmitting||createdId||operation.current)return
+    if(files.some(f=>!validOrderFile(f))){setErrors(e=>({...e,attachments:"許可形式・サイズ（50MB以下）をご確認ください。"}));return}
+    if(formData.attachments.length+files.length>10){setErrors(e=>({...e,attachments:"一度に登録できる添付は10件までです。"}));return}
+    setErrors(e=>({...e,attachments:undefined}))
+    setFormData(prev=>({...prev,attachments:[...prev.attachments,...files]}))
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -147,13 +161,18 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (previewOnly || isSubmitting || !validateForm()) return
+    if (previewOnly || isSubmitting || operation.current || createdId || !validateForm()) return
+    if(formData.attachments.length&&(!canUpload||formData.attachments.some(f=>!validOrderFile(f)))){setErrors(e=>({...e,attachments:"添付ファイルの権限・形式・サイズをご確認ください。"}));return}
+    const controller=new AbortController()
+    operation.current=controller
+    const attachments=[...formData.attachments]
+    setAttachmentStatus(attachments.map(file=>({name:file.name,state:"転送待ち"})))
     setIsSubmitting(true)
     setSubmitStatus("idle")
     setSubmitError("")
     try {
       const response = await fetch("/api/orders/create", {
-        method: "POST", cache: "no-store", credentials: "same-origin",
+        method: "POST", cache: "no-store", credentials: "same-origin", signal:controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderNumber: formData.orderNumber, customerId: formData.customerId,
@@ -163,11 +182,20 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
       })
       const result = await response.json()
       if (response.status === 201 && result.success === true && typeof result.id === "string") {
+        if(controller.signal.aborted)return
+        setCreatedId(result.id)
         setSubmitStatus("success")
-        setFormData({ orderNumber: "", customerId: "", customerCode: "", customerName: "",
-          productName: "", salespersonId: "", deliveryDate: undefined, attachments: [] })
-        setCustomerSearch("")
-        onCreated?.(result.id)
+        for(let index=0;index<attachments.length;index++){
+          if(controller.signal.aborted)return
+          setAttachmentStatus(prev=>prev.map((s,i)=>i===index?{...s,state:"転送中"}:s))
+          try{
+            await uploadOrderAttachment(result.id,attachments[index],getAccessToken,controller.signal)
+            if(!controller.signal.aborted)setAttachmentStatus(prev=>prev.map((s,i)=>i===index?{...s,state:"登録完了"}:s))
+          }catch{
+            if(!controller.signal.aborted)setAttachmentStatus(prev=>prev.map((s,i)=>i===index?{...s,state:"要確認（案件フォルダで確認）"}:s))
+          }
+        }
+        if(!controller.signal.aborted)onCreated?.(result.id)
       } else {
         setSubmitStatus("error")
         setSubmitError(response.status === 409 ? "同じ受注番号が登録されています。受注一覧を確認してください。" :
@@ -176,13 +204,13 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
           "登録結果を確認できません。再送信前に受注一覧を確認してください。")
       }
     } catch {
-      setSubmitStatus("error")
-      setSubmitError("通信に失敗しました。再送信前に受注一覧を確認してください。")
-    } finally { setIsSubmitting(false) }
+      if(!controller.signal.aborted){setSubmitStatus("error");setSubmitError("通信に失敗しました。再送信前に受注一覧を確認してください。")}
+    } finally {if(operation.current===controller)operation.current=null;if(!controller.signal.aborted)setIsSubmitting(false)}
   }
 
   return (
     <form onSubmit={handleSubmit} className="w-full">
+      <fieldset disabled={previewOnly||isSubmitting||!!createdId} className="min-w-0">
       <FieldGroup>
         {/* Order Number */}
         <Field data-invalid={!!errors.orderNumber}>
@@ -402,13 +430,28 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
           {errors.deliveryDate && <FieldError>{errors.deliveryDate}</FieldError>}
         </Field>
 
-        <p className="text-sm text-muted-foreground">添付ファイルは次工程で有効化します。</p>
+        <Field data-invalid={!!errors.attachments}>
+          <FieldLabel htmlFor="orderAttachments">添付ファイル</FieldLabel>
+          {canUpload?<div className={cn("rounded-lg border-2 border-dashed bg-muted/20 p-6 text-center",dragging&&"border-primary bg-muted/50")}
+            onDragOver={event=>{event.preventDefault();if(!isSubmitting&&!createdId)setDragging(true)}} onDragLeave={()=>setDragging(false)}
+            onDrop={event=>{event.preventDefault();setDragging(false);addFiles(Array.from(event.dataTransfer.files))}}>
+            <Upload className="mx-auto mb-3 size-8 text-muted-foreground"/>
+            <p className="text-sm font-medium">ファイルをドラッグ&ドロップ</p>
+            <p className="text-xs text-muted-foreground">または<button type="button" className="text-primary underline" onClick={()=>fileInput.current?.click()}>クリックして選択</button></p>
+            <p className="mt-1 text-xs text-muted-foreground">最大50MB / ファイル・10件まで</p>
+            <input ref={fileInput} id="orderAttachments" type="file" multiple accept=".pdf,.ai,.eps,.zip,.jpg,.jpeg,.png" className="hidden"
+              onChange={event=>{addFiles(Array.from(event.target.files??[]));event.target.value=""}}/>
+          </div>:<p className="text-sm text-muted-foreground">添付ファイルの追加権限がありません。</p>}
+          {formData.attachments.map((file,index)=><div key={index} className="flex items-center gap-2 text-sm"><span className="flex-1 break-all">{file.name} ({(file.size/1024).toFixed(1)} KB)</span><Button type="button" size="sm" variant="ghost" aria-label="選択を解除" onClick={()=>setFormData(prev=>({...prev,attachments:prev.attachments.filter((_,i)=>i!==index)}))}><X className="size-4"/></Button></div>)}
+          {errors.attachments&&<FieldError>{errors.attachments}</FieldError>}
+        </Field>
       </FieldGroup>
+      </fieldset>
 
       {/* Submit Status Messages */}
       {submitStatus === "success" && (
         <div className="mt-6 rounded-md bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">
-          受注が正常に登録されました。
+          受注情報が登録されました。{isSubmitting?" 添付ファイルを処理中です。":attachmentStatus.some(s=>s.state!=="登録完了")?" 添付ファイルに要確認項目があります。案件詳細で確認してください。":" 登録完了です。"}
         </div>
       )}
       {submitStatus === "error" && (
@@ -417,9 +460,11 @@ export function OrderEntryForm({ previewOnly = true, onCreated }: { previewOnly?
         </div>
       )}
 
+      {createdId&&attachmentStatus.length>0&&<ul className="mt-3 space-y-1 text-sm">{attachmentStatus.map((item,index)=><li key={index} className="break-all">{item.name}：{item.state}</li>)}</ul>}
+      {createdId&&!isSubmitting&&<div className="mt-4 flex flex-wrap gap-2"><Button type="button" asChild variant="outline"><a href={"/orders/"+encodeURIComponent(createdId)}>案件詳細へ</a></Button><Button type="button" asChild variant="outline"><a href="/">続けて登録</a></Button></div>}
       {/* Submit Button */}
       <div className="mt-8 flex justify-center">
-        <Button type="submit" size="lg" disabled={previewOnly || isSubmitting} className="min-w-[160px]">
+        <Button type="submit" size="lg" disabled={previewOnly || isSubmitting || !!createdId} className="min-w-[160px]">
           {isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
