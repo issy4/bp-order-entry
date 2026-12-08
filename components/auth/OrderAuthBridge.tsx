@@ -2,17 +2,18 @@
 
 import { useEffect, useRef, useState } from "react"
 import { OrderEntryForm } from "@/components/order-entry-form"
-import { OrderListPreview } from "./OrderListPreview"
+import { OrdersScreen } from "./OrdersScreen"
+import { OrderDetailScreen } from "./OrderDetailScreen"
+import { Button } from "@/components/ui/button"
 
 const sessionPath = "/api/orders/auth/session"
 type Phase = "waiting" | "verified" | "denied"
 
-export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
+export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { erpOrigin: string; view?:"registration"|"list"|"detail"; orderId?:string }) {
   const [phase, setPhase] = useState<Phase>("waiting")
   const [message, setMessage] = useState("ERP-Proの認証を確認しています。")
   const [permissionMessage, setPermissionMessage] = useState("")
   const [permissions, setPermissions] = useState<string[]>([])
-  const [revision, setRevision] = useState(0)
   // Existing ERP token, held only in memory for direct Storage transfer.
   const accessToken = useRef<string|null>(null)
 
@@ -40,7 +41,9 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
     }
 
     if (!parent || parent.closed) {
-      fail("ERP-Proのメニューから起動してください。")
+      revoked=true
+      setPhase("denied")
+      setMessage("ERP-Proのメニューから起動してください。")
       return
     }
 
@@ -93,6 +96,10 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
       finally { exchanging = false }
     }
 
+    function onPageHide(){accessToken.current=null;exchange.abort();revoked=true;verified=false}
+    function onPageShow(event:PageTransitionEvent){if(event.persisted)window.location.reload()}
+    window.addEventListener("pagehide",onPageHide)
+    window.addEventListener("pageshow",onPageShow)
     window.addEventListener("message", receive)
     send("order-entry:auth-request")
     const timer = window.setInterval(() => {
@@ -118,6 +125,8 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
       exchange.abort()
       window.clearInterval(timer)
       window.removeEventListener("message", receive)
+      window.removeEventListener("pagehide",onPageHide)
+      window.removeEventListener("pageshow",onPageShow)
     }
   }, [erpOrigin])
 
@@ -142,33 +151,30 @@ export function OrderAuthBridge({ erpOrigin }: { erpOrigin: string }) {
     return () => { active = false; controller.abort() }
   }, [phase])
 
-  const permissionLabels: Record<string, string> = {
-    "customer.search": "顧客検索", "salesperson.read": "営業担当者取得",
-    "order.read": "受注閲覧", "order.create": "受注登録",
-    "file.read": "添付ファイル閲覧", "file.upload": "ファイル追加",
-    "file.delete": "ファイル削除", "order.export": "CSV出力",
-  }
-
-  return (
-    <section className="mx-auto max-w-lg space-y-4 rounded-xl border bg-card p-8 text-center">
-      <h1 className="text-2xl font-bold">ERP-Pro 認証連携テスト</h1>
-      <p role="status" className={phase === "verified" ? "text-green-700" : phase === "denied" ? "text-red-700" : "text-muted-foreground"}>{message}</p>
-      {phase === "verified" && (
-        <div className="space-y-2 rounded-md border p-4 text-sm">
-          <p role="status">{permissionMessage}</p>
-          {permissions.length > 0 && <ul className="space-y-1">{permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>}
-          <p className="text-muted-foreground">権限の診断表示のみです。</p>
-        </div>
-      )}
-      {phase === "verified" && permissions.includes("customer.search") && permissions.includes("salesperson.read") && (
-        <div className="space-y-3 text-left">
-          <h2 className="text-lg font-semibold">受注情報登録（テスト）</h2>
-          <p className="text-sm text-muted-foreground">テスト受注番号はTEST-で始めてください。添付は登録後の案件詳細から操作できます。通知は停止中です。</p>
-          <OrderEntryForm previewOnly={!permissions.includes("order.create")} onCreated={() => setRevision(value => value + 1)} />
-        </div>
-      )}
-      {phase === "verified" && permissions.includes("order.read") && <OrderListPreview revision={revision} permissions={permissions} getAccessToken={()=>accessToken.current} />}
-      <p className="text-sm text-muted-foreground">テスト受注と案件フォルダを利用できます。完全削除・通知は停止中です。</p>
-    </section>
+  const canRead=permissions.includes("order.read")
+  const canCreate=permissions.includes("order.create")&&permissions.includes("customer.search")&&permissions.includes("salesperson.read")
+  const getAccessToken=()=>accessToken.current
+  if(phase!=="verified"||permissions.length===0) return (
+    <main className="min-h-screen px-4 py-16">
+      <section className="mx-auto max-w-lg space-y-4 rounded-xl border bg-card p-8 text-center">
+        <h1 className="text-xl font-bold">受注登録システム</h1>
+        <p role="status" className={phase==="denied"?"text-destructive":"text-muted-foreground"}>{phase==="verified"?permissionMessage:message}</p>
+      </section>
+    </main>
   )
+  if(view==="list"&&canRead)return <OrdersScreen permissions={permissions}/>
+  if(view==="detail"&&canRead&&orderId)return <OrderDetailScreen id={orderId} permissions={permissions} getAccessToken={getAccessToken}/>
+  if(view==="registration"&&canCreate)return (
+    <main className="min-h-screen bg-background flex flex-col items-center p-4">
+      <div className="w-full max-w-md">
+        {canRead&&<div className="mb-4 flex justify-end"><Button variant="outline" asChild><a href="/orders">受注一覧</a></Button></div>}
+        <div className="text-center mb-8"><h1 className="text-3xl font-bold text-foreground">受注情報登録</h1><p className="text-sm text-muted-foreground mt-2">受注情報を入力してください</p></div>
+        <div className="bg-card border border-border rounded-lg shadow-sm p-6 sm:p-8">
+          <OrderEntryForm previewOnly={false} canUpload={permissions.includes("file.upload")&&permissions.includes("file.read")&&canRead} getAccessToken={getAccessToken}/>
+        </div>
+        <p className="mt-4 text-xs text-muted-foreground text-center">テスト環境：受注番号はTEST-で始めてください。通知は停止中です。</p>
+      </div>
+    </main>
+  )
+  return <main className="mx-auto max-w-lg p-8 text-center"><p role="alert">この画面を利用する権限がありません。</p>{canRead&&<Button asChild variant="outline" className="mt-4"><a href="/orders">受注一覧へ</a></Button>}{canCreate&&<Button asChild variant="outline" className="mt-4"><a href="/">受注登録へ</a></Button>}</main>
 }
