@@ -198,3 +198,21 @@ export function exportTestOrders(session: ReadSession, query: string) {
       ${session.userId}::uuid,${session.sessionId}::uuid,${query}) else null end as result
   `)
 }
+
+type OrderFilters=import("@/lib/order-filters").OrderFilters
+export type FilteredOrder=OrderSummary & {customer_code:string|null;salesperson_name:string|null}
+type PageResult={status:string;orders?:FilteredOrder[];total?:number;salespeople?:{user_code:string;name:string}[]}
+export async function pageTestOrders(session:ReadSession,filters:OrderFilters,page:number):Promise<PageResult>{
+ const db=getClient(session.supabaseOrigin)
+ const rows=await db<{result:PageResult|null}[]>`
+ select case when current_user::text=${ROLE} then order_entry_security.page_test_orders(${session.userId}::uuid,${session.sessionId}::uuid,${db.json(filters)}::jsonb,${page}::integer) else null end as result
+ `
+ if(rows.length!==1||!rows[0].result||typeof rows[0].result.status!=="string")throw new Error("page unavailable")
+ return rows[0].result
+}
+export function exportFilteredTestOrders(session:ReadSession,filters:OrderFilters){
+ const db=getClient(session.supabaseOrigin)
+ return readResult<FilteredOrder>(()=>db<{result:unknown}[]>`
+ select case when current_user::text=${ROLE} then order_entry_security.export_filtered_test_orders(${session.userId}::uuid,${session.sessionId}::uuid,${db.json(filters)}::jsonb) else null end as result
+ `)
+}
