@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import Link from "next/link"
 import { OrderEntryForm } from "@/components/order-entry-form"
 import { OrdersScreen } from "./OrdersScreen"
 import { OrderDetailScreen } from "./OrderDetailScreen"
@@ -9,7 +10,10 @@ import { Button } from "@/components/ui/button"
 const sessionPath = "/api/orders/auth/session"
 type Phase = "waiting" | "verified" | "denied"
 
-export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { erpOrigin: string; view?:"registration"|"list"|"detail"; orderId?:string }) {
+type AuthContextValue={permissions:string[];getAccessToken:()=>string|null}
+const AuthContext=createContext<AuthContextValue|null>(null)
+export function OrderAuthProvider({erpOrigin,children}:{erpOrigin:string;children:ReactNode}){
+
   const [phase, setPhase] = useState<Phase>("waiting")
   const [message, setMessage] = useState("ERP-Proの認証を確認しています。")
   const [permissionMessage, setPermissionMessage] = useState("")
@@ -115,9 +119,9 @@ export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { e
       void fetch(sessionPath, { credentials: "same-origin", cache: "no-store" })
         .then(async response => {
           const data = await response.json()
-          if (!response.ok || data.authenticated !== true) fail("社員セッションが無効になりました。")
+          if (active && !revoked && (!response.ok || data.authenticated !== true)) fail("社員セッションが無効になりました。")
         })
-        .catch(() => fail("社員セッションの確認に失敗しました。"))
+        .catch(() => {if(active&&!revoked)fail("社員セッションの確認に失敗しました。")})
     }, 3000)
     return () => {
       active = false
@@ -151,9 +155,6 @@ export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { e
     return () => { active = false; controller.abort() }
   }, [phase])
 
-  const canRead=permissions.includes("order.read")
-  const canCreate=permissions.includes("order.create")&&permissions.includes("customer.search")&&permissions.includes("salesperson.read")
-  const getAccessToken=()=>accessToken.current
   if(phase!=="verified"||permissions.length===0) return (
     <main className="min-h-screen px-4 py-16">
       <section className="mx-auto max-w-lg space-y-4 rounded-xl border bg-card p-8 text-center">
@@ -162,12 +163,21 @@ export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { e
       </section>
     </main>
   )
+  return <AuthContext.Provider value={{permissions,getAccessToken:()=>accessToken.current}}>{children}</AuthContext.Provider>
+}
+
+export function OrderAuthBridge({view="registration",orderId}:{view?:"registration"|"list"|"detail";orderId?:string}){
+  const auth=useContext(AuthContext)
+  if(!auth)return <main className="p-8 text-center">ERP-Proのメニューから起動してください。</main>
+  const {permissions,getAccessToken}=auth
+  const canRead=permissions.includes("order.read")
+  const canCreate=permissions.includes("order.create")&&permissions.includes("customer.search")&&permissions.includes("salesperson.read")
   if(view==="list"&&canRead)return <OrdersScreen permissions={permissions}/>
   if(view==="detail"&&canRead&&orderId)return <OrderDetailScreen id={orderId} permissions={permissions} getAccessToken={getAccessToken}/>
   if(view==="registration"&&canCreate)return (
     <main className="min-h-screen bg-background flex flex-col items-center p-4">
       <div className="w-full max-w-md">
-        {canRead&&<div className="mb-4 flex justify-end"><Button variant="outline" asChild><a href="/orders">受注一覧</a></Button></div>}
+        {canRead&&<div className="mb-4 flex justify-end"><Button variant="outline" asChild><Link prefetch={false} href="/orders">受注一覧</Link></Button></div>}
         <div className="text-center mb-8"><h1 className="text-3xl font-bold text-foreground">受注情報登録</h1><p className="text-sm text-muted-foreground mt-2">受注情報を入力してください</p></div>
         <div className="bg-card border border-border rounded-lg shadow-sm p-6 sm:p-8">
           <OrderEntryForm previewOnly={false} canUpload={permissions.includes("file.upload")&&permissions.includes("file.read")&&canRead} getAccessToken={getAccessToken}/>
@@ -176,5 +186,5 @@ export function OrderAuthBridge({ erpOrigin, view="registration", orderId }: { e
       </div>
     </main>
   )
-  return <main className="mx-auto max-w-lg p-8 text-center"><p role="alert">この画面を利用する権限がありません。</p>{canRead&&<Button asChild variant="outline" className="mt-4"><a href="/orders">受注一覧へ</a></Button>}{canCreate&&<Button asChild variant="outline" className="mt-4"><a href="/">受注登録へ</a></Button>}</main>
+  return <main className="mx-auto max-w-lg p-8 text-center"><p role="alert">この画面を利用する権限がありません。</p>{canRead&&<Button asChild variant="outline" className="mt-4"><Link prefetch={false} href="/orders">受注一覧へ</Link></Button>}{canCreate&&<Button asChild variant="outline" className="mt-4"><Link prefetch={false} href="/">受注登録へ</Link></Button>}</main>
 }
