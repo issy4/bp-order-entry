@@ -176,3 +176,25 @@ export function getFileDownload(session: ReadSession, id: string) {
       ${session.userId}::uuid,${session.sessionId}::uuid,${id}::uuid) else null end as result
   `)
 }
+
+export function changeFileTrash(session: ReadSession, orderId: string, fileId: string, action: "trash" | "restore") {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.change_file_trash(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid,${fileId}::uuid,${action}) else null end as result
+  `)
+}
+export function recoverFileUpload(session: ReadSession, orderId: string, fileId: string) {
+  const db = getClient(session.supabaseOrigin)
+  return fileResult(() => db<{ result: FileWorkflowResult | null }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.recover_file_upload(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid,${fileId}::uuid) else null end as result
+  `)
+}
+export function exportTestOrders(session: ReadSession, query: string) {
+  const db = getClient(session.supabaseOrigin)
+  return readResult<OrderSummary & { customer_code: string | null }>(() => db<{ result: unknown }[]>`
+    select case when current_user::text = ${ROLE} then order_entry_security.export_test_orders(
+      ${session.userId}::uuid,${session.sessionId}::uuid,${query}) else null end as result
+  `)
+}
