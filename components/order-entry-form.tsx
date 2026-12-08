@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 
 import { useState, useEffect, useRef } from "react"
 import { format } from "date-fns"
@@ -461,7 +462,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
       )}
 
       {createdId&&attachmentStatus.length>0&&<ul className="mt-3 space-y-1 text-sm">{attachmentStatus.map((item,index)=><li key={index} className="break-all">{item.name}：{item.state}</li>)}</ul>}
-      {createdId&&!isSubmitting&&<div className="mt-4 flex flex-wrap gap-2"><Button type="button" asChild variant="outline"><a href={"/orders/"+encodeURIComponent(createdId)}>案件詳細へ</a></Button><Button type="button" asChild variant="outline"><a href="/">続けて登録</a></Button></div>}
+      {createdId&&!isSubmitting&&<div className="mt-4 flex flex-wrap gap-2"><Button type="button" asChild variant="outline"><Link prefetch={false} href={"/orders/"+encodeURIComponent(createdId)}>案件詳細へ</Link></Button><Button type="button" asChild variant="outline"><Link prefetch={false} href="/">続けて登録</Link></Button></div>}
       {/* Submit Button */}
       <div className="mt-8 flex justify-center">
         <Button type="submit" size="lg" disabled={previewOnly || isSubmitting || !!createdId} className="min-w-[160px]">
