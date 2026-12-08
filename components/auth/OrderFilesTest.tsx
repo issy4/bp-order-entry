@@ -56,12 +56,13 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     return response.json()
   }
 
-  async function upload() {
+  async function upload(transferOnly=false) {
     if (!canUpload || !ready || !selected || operation.current) return
     const file = selected
     if (!EXTENSION.test(file.name) || file.size<1 || file.size>MAX_SIZE || file.name.length>255) {
       setError("許可形式・ファイル名・サイズ（50MB以下）をご確認ください。");return
     }
+    if(transferOnly && !window.confirm("復旧テストのため転送後のDB登録を停止します。テストファイルのみ使用してください。"))return
     const controller = new AbortController()
     operation.current = controller
     setBusy(true);setError("");setNotice("")
@@ -82,10 +83,12 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
         body:file,credentials:"omit",redirect:"error",signal:controller.signal,
       })
       if(!response.ok) throw new Error("transfer failed")
-      const done = await callUpload({action:"finalize",id:result.id},controller.signal)
-      if(done.success!==true || done.id!==result.id) throw new Error("finalize failed")
+      if(!transferOnly) {
+        const done=await callUpload({action:"finalize",id:result.id},controller.signal)
+        if(done.success!==true || done.id!==result.id)throw new Error("finalize failed")
+      }
       if(!controller.signal.aborted) {
-        setNotice("ファイルの登録が完了しました。")
+        setNotice(transferOnly?"転送のみ完了しました。未確定ファイルから登録を確定してください。":"ファイルの登録が完了しました。")
         setSelected(null)
         if(input.current) input.current.value=""
       }
@@ -177,6 +180,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
       <Input ref={input} type="file" accept=".pdf,.ai,.eps,.zip,.jpg,.jpeg,.png" disabled={busy||loading||!ready}
         onChange={event=>{setSelected(event.target.files?.[0]??null);setError("");setNotice("")}} />
       <Button type="button" disabled={!selected||busy||loading||!ready} onClick={()=>void upload()}>{busy?"処理中...":"アップロード実行"}</Button>
+      <Button type="button" variant="outline" disabled={!selected||busy||loading||!ready} onClick={()=>void upload(true)}>転送のみ（復旧テスト）</Button>
       <p className="text-xs text-muted-foreground">PDF・AI・EPS・ZIP・JPG・JPEG・PNG / 最大50MB。テストファイルのみ。削除はごみ箱への移動です。</p>
     </div>}
     <Button type="button" size="sm" variant="ghost" disabled={busy||loading} onClick={()=>{setError("");setRevision(v=>v+1)}}>一覧を更新</Button>
