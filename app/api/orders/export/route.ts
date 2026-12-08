@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { authorizedRead, readJson, noStore } from "@/lib/auth/authorized-read"
-import { exportTestOrders } from "@/lib/auth/employee-session-db"
+import { exportTestOrders, exportFilteredTestOrders } from "@/lib/auth/employee-session-db"
 import { authTestConfig } from "@/lib/auth/erp-session"
+import { parseOrderFilters } from "@/lib/order-filters"
 
 export const dynamic = "force-dynamic"
 // Escape CSV delimiters and neutralize spreadsheet formula prefixes.
@@ -18,15 +19,16 @@ export async function POST(request: NextRequest) {
     return readJson({error:"Unsupported media type"},415)
   return authorizedRead(request,"order.export",async session=>{
     const raw=await request.text()
-    if(raw.length>1024)return readJson({error:"Request too large"},413)
+    if(raw.length>4096)return readJson({error:"Request too large"},413)
     let body:unknown
     try{body=JSON.parse(raw)}catch{return readJson({error:"Invalid JSON"},400)}
-    if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==1)
+    if(!body||typeof body!=="object"||Array.isArray(body))
       return readJson({error:"Invalid search"},400)
-    const value=(body as Record<string,unknown>).query
-    if(typeof value!=="string"||value.trim().length>100)return readJson({error:"Invalid search"},400)
-    const query=value.trim()
-    const rows=await exportTestOrders(session,query)
+    const input=body as Record<string,unknown>
+    const filters=parseOrderFilters(input)
+    const legacy=Object.keys(input).length===1&&typeof input.query==="string"&&input.query.trim().length<=100
+    if(!filters&&!legacy)return readJson({error:"Invalid search"},400)
+    const rows=filters?await exportFilteredTestOrders(session,filters):await exportTestOrders(session,(input.query as string).trim())
     if(rows.length>1000)return readJson({error:"検索条件を絞り込んでください（上限1000件）"},422)
     const header=["受注番号","顧客コード","顧客名","品名","営業担当者コード","受注日","案件UUID"]
     const lines=[header.map(cell).join(","),...rows.map(r=>[r.order_number,r.customer_code,r.customer_name,r.product_name,r.sales_user_code,r.order_date,r.id].map(cell).join(","))]
