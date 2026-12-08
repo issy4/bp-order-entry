@@ -29,12 +29,14 @@ export async function POST(request: NextRequest) {
     const legacy=Object.keys(input).length===1&&typeof input.query==="string"&&input.query.trim().length<=100
     if(!filters&&!legacy)return readJson({error:"Invalid search"},400)
     const rows=filters?await exportFilteredTestOrders(session,filters):await exportTestOrders(session,(input.query as string).trim())
-    if(rows.length>1000)return readJson({error:"検索条件を絞り込んでください（上限1000件）"},422)
+    if(rows.length>5000)return readJson({error:"検索条件を絞り込んでください（上限5,000件）"},422)
     // Keep the existing operational CSV format for the new list.
     const header=filters?["受注番号","顧客名","案件名","担当者コード","担当者名","受注日"]:["受注番号","顧客コード","顧客名","品名","営業担当者コード","受注日","案件UUID"]
     const lines=[header.map(cell).join(","),...rows.map(r=>(filters?
       [r.order_number,r.customer_name,r.product_name,r.sales_user_code,"salesperson_name" in r?r.salesperson_name:"",r.order_date]:
       [r.order_number,r.customer_code,r.customer_name,r.product_name,r.sales_user_code,r.order_date,r.id]).map(cell).join(","))]
-    return new NextResponse("\uFEFF"+lines.join("\r\n")+"\r\n",{headers:{...noStore,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="order-test.csv"',"X-Content-Type-Options":"nosniff"}})
+    const csv="\uFEFF"+lines.join("\r\n")+"\r\n"
+    if(Buffer.byteLength(csv,"utf8")>3*1024*1024)return readJson({error:"CSVサイズが上限を超えています。検索条件を絞り込んでください。"},422)
+    return new NextResponse(csv,{headers:{...noStore,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="order-test.csv"',"X-Content-Type-Options":"nosniff"}})
   })
 }
