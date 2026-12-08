@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     if (result.status !== "ok") return readJson({error:"Service unavailable"},503)
     if (!result.file) return readJson({error:"File not found"},404)
     const {path,name} = result.file
-    if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|ai|eps|zip|jpg|jpeg|png)$/i.test(path) || typeof name !== "string") return readJson({error:"Invalid file"},503)
+    if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|ai|eps|zip|jpg|jpeg|png|xlsx)$/i.test(path) || typeof name !== "string") return readJson({error:"Invalid file"},503)
     const config = authTestConfig()
     const token = (await cookies()).get(ERP_SESSION_COOKIE)?.value
     if (!config || !token) return readJson({error:"Authentication required"},401)
