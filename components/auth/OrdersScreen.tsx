@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import {useEffect,useRef,useState} from "react"
 import {Plus,Download} from "lucide-react"
 import {Button} from "@/components/ui/button"
@@ -53,7 +54,7 @@ export function OrdersScreen({permissions}:{permissions:string[]}){
  const sortHead=(key:SortKey,label:string)=><button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={()=>sort(key)}>{label} {filters.sort!==key?"↕":filters.dir==="asc"?"↑":"↓"}</button>
  return <main className="min-h-screen bg-background p-4 sm:p-6"><div className="mx-auto max-w-7xl space-y-6">
   <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"><div><h1 className="text-2xl font-bold">受注一覧</h1><p className="text-sm text-muted-foreground">{loading?"取得中...":`全${total}件中 ${total===0?0:(page-1)*20+1}〜${Math.min(page*20,total)}件を表示`}</p></div>
-  <div className="flex flex-wrap gap-2">{canCreate&&<Button asChild><a href="/"><Plus className="mr-2 size-4"/>新規受注登録</a></Button>}{permissions.includes("order.export")&&<Button variant="outline" disabled={exporting||loading} onClick={()=>void exportCsv()}><Download className="mr-2 size-4"/>{exporting?"出力中...":"CSVダウンロード"}</Button>}</div></div>
+  <div className="flex flex-wrap gap-2">{canCreate&&<Button asChild><Link prefetch={false} href="/"><Plus className="mr-2 size-4"/>新規受注登録</Link></Button>}{permissions.includes("order.export")&&<Button variant="outline" disabled={exporting||loading} onClick={()=>void exportCsv()}><Download className="mr-2 size-4"/>{exporting?"出力中...":"CSVダウンロード"}</Button>}</div></div>
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   <Card><CardHeader><CardTitle>検索条件</CardTitle></CardHeader><CardContent>
    <form className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5" onSubmit={e=>{e.preventDefault();setFilters({...draft,sort:filters.sort,dir:filters.dir});setPage(1)}}>
@@ -63,7 +64,7 @@ export function OrdersScreen({permissions}:{permissions:string[]}){
    </form>
   </CardContent></Card>
   <Card><CardHeader><CardTitle>受注データ</CardTitle></CardHeader><CardContent>
-   {loading?<p role="status" className="py-8 text-center text-sm">取得中...</p>:rows.length===0?<p className="py-8 text-center text-sm text-muted-foreground">受注データがありません</p>:<div className="overflow-x-auto"><Table><TableHeader><TableRow>{sortCols.slice(0,3).map(([k,l])=><TableHead key={k}>{sortHead(k,l)}</TableHead>)}<TableHead>担当者</TableHead><TableHead>{sortHead("order_date","受注日")}</TableHead></TableRow></TableHeader><TableBody>{rows.map(row=><TableRow key={row.id}><TableCell><a href={"/orders/"+encodeURIComponent(row.id)} className="font-mono text-primary hover:underline">{row.order_number??"-"}</a></TableCell><TableCell>{row.customer_name??"-"}</TableCell><TableCell>{row.product_name??"-"}</TableCell><TableCell>{row.salesperson_name??row.sales_user_code??"-"}</TableCell><TableCell className="whitespace-nowrap">{row.order_date?.replaceAll("-","/")??"-"}</TableCell></TableRow>)}</TableBody></Table></div>}
+   {loading?<p role="status" className="py-8 text-center text-sm">取得中...</p>:rows.length===0?<p className="py-8 text-center text-sm text-muted-foreground">受注データがありません</p>:<div className="overflow-x-auto"><Table><TableHeader><TableRow>{sortCols.slice(0,3).map(([k,l])=><TableHead key={k}>{sortHead(k,l)}</TableHead>)}<TableHead>担当者</TableHead><TableHead>{sortHead("order_date","受注日")}</TableHead></TableRow></TableHeader><TableBody>{rows.map(row=><TableRow key={row.id}><TableCell><Link prefetch={false} href={"/orders/"+encodeURIComponent(row.id)} className="font-mono text-primary hover:underline">{row.order_number??"-"}</Link></TableCell><TableCell>{row.customer_name??"-"}</TableCell><TableCell>{row.product_name??"-"}</TableCell><TableCell>{row.salesperson_name??row.sales_user_code??"-"}</TableCell><TableCell className="whitespace-nowrap">{row.order_date?.replaceAll("-","/")??"-"}</TableCell></TableRow>)}</TableBody></Table></div>}
    <div className="mt-6 flex flex-wrap items-center justify-between gap-4"><p className="text-sm text-muted-foreground">ページ {page} / {pages}</p><div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>前へ</Button>{numbers.map((n,i)=><span key={n} className="flex items-center gap-2">{i>0&&n-numbers[i-1]>1&&<span>...</span>}<Button variant={n===page?"default":"outline"} disabled={loading} onClick={()=>setPage(n)}>{n}</Button></span>)}<Button variant="outline" disabled={loading||page>=pages} onClick={()=>setPage(p=>p+1)}>次へ</Button></div></div>
   </CardContent></Card>
   <p className="text-xs text-muted-foreground">テスト環境・通知停止中</p>
