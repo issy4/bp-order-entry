@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-type FileRow = { id:string; file_name:string; file_size:number; available:boolean }
-type PendingFile = { id:string; original_name:string; expected_size:number; uploaded:boolean }
+type FileRow = { id:string; file_name:string; file_size:number; available:boolean; trashed_at:string|null; can_manage:boolean }
+type PendingFile = { id:string; original_name:string; expected_size:number; uploaded:boolean; expired:boolean; expires_at:string }
 
 const MAX_SIZE = 50*1024*1024
 const EXTENSION = /\.(pdf|ai|eps|zip|jpg|jpeg|png)$/i
@@ -99,17 +99,24 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     }
   }
 
-  async function finalize(id:string) {
-    if(!canUpload || !ready || operation.current) return
+  async function manage(fileId:string, action:"trash"|"restore"|"recover") {
+    if(!ready || operation.current || (action==="recover"&&!canUpload)) return
+    const label=action==="trash"?"ごみ箱へ移動":action==="restore"?"復元":"登録確定"
+    if(action!=="recover" && !window.confirm(label+"しますか？")) return
     const controller=new AbortController()
     operation.current=controller
     setBusy(true);setError("");setNotice("")
-    try{
-      const data=await callUpload({action:"finalize",id},controller.signal)
-      if(data.success!==true || data.id!==id) throw new Error("finalize failed")
-      if(!controller.signal.aborted)setNotice("ファイルの登録を確定しました。")
-    }catch{if(!controller.signal.aborted)setError("登録を確定できません。管理者にご確認ください。")}
-    finally{
+    try {
+      const response=await fetch("/api/orders/files/manage",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action,orderId,fileId}),cache:"no-store",credentials:"same-origin",signal:controller.signal,
+      })
+      const data=await response.json()
+      if(!response.ok||data.success!==true)throw new Error("file management failed")
+      if(!controller.signal.aborted)setNotice(label+"が完了しました。")
+    } catch {
+      if(!controller.signal.aborted)setError(label+"の結果を確認できません。一覧を更新してください。")
+    } finally {
       if(operation.current===controller)operation.current=null
       if(!controller.signal.aborted){setBusy(false);setRevision(v=>v+1)}
     }
@@ -148,23 +155,29 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     {loading?<p role="status" className="text-sm">ファイル一覧を取得中...</p>:!ready?<p className="text-sm text-amber-700">非公開Storageの設定を確認してください。</p>:null}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
-    {!loading&&ready&&files.length===0&&!error&&<p className="text-sm text-muted-foreground">ファイルがありません。</p>}
-    {files.map(file=><div key={file.id} className="flex items-center gap-2 border-b pb-2 text-sm">
+    {!loading&&ready&&files.every(file=>file.trashed_at)&&!error&&<p className="text-sm text-muted-foreground">ファイルがありません。</p>}
+    {files.filter(file=>!file.trashed_at).map(file=><div key={file.id} className="flex items-center gap-2 border-b pb-2 text-sm">
       <div className="min-w-0 flex-1 break-all"><p>{file.file_name}</p><p className="text-xs text-muted-foreground">{(file.file_size/1024).toFixed(1)} KB{!file.available?" / 実ファイルなし":""}</p></div>
-      <Button type="button" size="sm" variant="outline" disabled={busy||!ready||!file.available} onClick={()=>void download(file.id)}>ダウンロード</Button>
+      <div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={busy||!ready||!file.available} onClick={()=>void download(file.id)}>ダウンロード</Button>
+      {file.can_manage&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void manage(file.id,"trash")}>ごみ箱へ</Button>}</div>
     </div>)}
+    {files.some(file=>file.trashed_at)&&<div className="space-y-2 rounded border p-2 text-sm">
+      <p className="font-semibold">ごみ箱（完全削除なし）</p>
+      {files.filter(file=>file.trashed_at).map(file=><div key={file.id} className="flex flex-wrap items-center gap-2"><span className="flex-1 break-all">{file.file_name}</span>{file.can_manage&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready||!file.available} onClick={()=>void manage(file.id,"restore")}>復元</Button>}</div>)}
+      <p className="text-xs text-muted-foreground">実ファイルは保持されます。</p>
+    </div>}
     {pending.length>0&&<div className="space-y-2 rounded border p-2 text-sm">
       <p className="font-medium">未確定ファイル</p>
       {pending.map(item=><div key={item.id} className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 break-all">{item.original_name}（{item.uploaded?"転送済・未確定":"転送未確認"}）</span>
-        {item.uploaded&&canUpload&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void finalize(item.id)}>登録確定</Button>}
+        <span className="flex-1 break-all">{item.original_name}（{item.uploaded?"転送済・未確定":item.expired?"予約期限切れ・転送未確認":"転送未確認"}）</span>
+        {item.uploaded&&canUpload&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void manage(item.id,"recover")}>登録確定</Button>}
       </div>)}
     </div>}
     {canUpload&&<div className="space-y-2">
       <Input ref={input} type="file" accept=".pdf,.ai,.eps,.zip,.jpg,.jpeg,.png" disabled={busy||loading||!ready}
         onChange={event=>{setSelected(event.target.files?.[0]??null);setError("");setNotice("")}} />
       <Button type="button" disabled={!selected||busy||loading||!ready} onClick={()=>void upload()}>{busy?"処理中...":"アップロード実行"}</Button>
-      <p className="text-xs text-muted-foreground">PDF・AI・EPS・ZIP・JPG・JPEG・PNG / 最大50MB。テストファイルのみ。削除は準備中です。</p>
+      <p className="text-xs text-muted-foreground">PDF・AI・EPS・ZIP・JPG・JPEG・PNG / 最大50MB。テストファイルのみ。削除はごみ箱への移動です。</p>
     </div>}
     <Button type="button" size="sm" variant="ghost" disabled={busy||loading} onClick={()=>{setError("");setRevision(v=>v+1)}}>一覧を更新</Button>
   </section>
