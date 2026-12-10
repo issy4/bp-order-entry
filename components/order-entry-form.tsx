@@ -137,8 +137,8 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
 
     if (!formData.orderNumber.trim()) {
       newErrors.orderNumber = "受注番号を入力してください"
-    } else if (!/^TEST-[A-Z0-9-]{1,59}$/.test(formData.orderNumber.trim().toUpperCase())) {
-      newErrors.orderNumber = "TEST-で始まる英数字・ハイフンの番号を入力してください"
+    } else if (!/^[A-Z0-9-]{1,64}$/.test(formData.orderNumber.trim().toUpperCase())) {
+      newErrors.orderNumber = "英数字・ハイフン64文字以内で入力してください"
     }
 
     if (!formData.customerId) {
@@ -199,11 +199,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
           }
         }
         if(!controller.signal.aborted){
-          try{
-            const notification=await fetch("/api/orders/notifications/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderId:result.id}),cache:"no-store",credentials:"same-origin",signal:controller.signal})
-            const state=await notification.json()
-            if(!controller.signal.aborted)setNotificationStatus(notification.ok&&state.status==="ready"?"通知準備完了（テスト環境では送信停止中）":notification.ok&&state.status==="needs_review"?"添付ファイルの確認が必要です。通知は保留されています。":"通知準備状況を確認できません。受注は登録済みです。")
-          }catch{if(!controller.signal.aborted)setNotificationStatus("通知準備状況を確認できません。受注は登録済みです。")}
+          setNotificationStatus("通知送信は停止中です。必要な連絡は手動で行ってください。")
           if(!controller.signal.aborted)onCreated?.(result.id)
         }
       } else {
@@ -229,7 +225,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
           </FieldLabel>
           <Input
             id="orderNumber"
-            placeholder="TEST-001"
+            placeholder="受注番号を入力"
             maxLength={64}
             value={formData.orderNumber}
             onChange={(e) => {
