@@ -8,7 +8,8 @@ import { Eye, Download, Trash2, Upload, X } from "lucide-react"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { uploadOrderAttachment, validOrderFile } from "@/lib/order-attachment-client"
 
-type FileRow = { id:string; file_name:string; file_size:number; created_at:string; available:boolean; trashed_at:string|null; can_manage:boolean }
+type FileRow = { id:string; file_name:string; file_size:number; created_at:string; available:boolean; trashed_at:string|null; can_manage:boolean; source_kind?:string }
+function isPreservedException(file:FileRow){return file.source_kind==="preserved_exception"}
 type PendingFile = { id:string; original_name:string; expected_size:number; uploaded:boolean; expired:boolean; expires_at:string }
 
 
@@ -51,7 +52,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
       if (!response.ok) throw new Error("file list failed")
       const data = await response.json()
       if (!Array.isArray(data.files) || !Array.isArray(data.pending)) throw new Error("invalid file list")
-      if (active) { setFiles(data.files);setPending(data.pending);setReady(data.ready===true) }
+      if (active) { setFiles(data.files);setPending(data.pending.filter((item:PendingFile)=>!data.files.some((file:FileRow)=>file.id===item.id&&isPreservedException(file))));setReady(data.ready===true) }
     }).catch(() => { if(active) setError("ファイル一覧を取得できません。認証・権限をご確認ください。") })
       .finally(()=>{ if(active) setLoading(false) })
     return ()=>{ active=false;controller.abort() }
@@ -98,7 +99,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   function displayDate(date:string){const d=new Date(date);return Number.isNaN(d.getTime())?"-":new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d)}
   async function fetchAuthorizedFile(file:FileRow,signal:AbortSignal){
     const max=50*1024*1024
-    if(!file.available||!Number.isSafeInteger(file.file_size)||file.file_size<1||file.file_size>max)throw Error("invalid file size")
+    if(isPreservedException(file)||!file.available||!Number.isSafeInteger(file.file_size)||file.file_size<1||file.file_size>max)throw Error("invalid file size")
     const token=getAccessToken()
     if(!token)throw Error("missing authentication")
     const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id,orderId}),{cache:"no-store",credentials:"same-origin",redirect:"error",signal})
@@ -135,7 +136,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   }
 
   async function openPreview(file:FileRow){
-    if(!ready||operation.current||!supportsPreview(file.file_name)||!file.available)return
+    if(!ready||operation.current||isPreservedException(file)||!supportsPreview(file.file_name)||!file.available)return
     const isPdf=/\.pdf$/i.test(file.file_name)
     // Open synchronously in the click gesture to avoid asynchronous popup blocking.
     let tab:Window|null=null
@@ -169,7 +170,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   }
 
   async function manage(fileId:string, action:"trash"|"restore"|"recover") {
-    if(!ready || operation.current || (action==="recover"&&!canUpload)) return
+    if(!ready || operation.current || files.some(file=>file.id===fileId&&isPreservedException(file)) || (action==="recover"&&!canUpload)) return
     const label=action==="trash"?"ごみ箱へ移動":action==="restore"?"復元":"登録確定"
     if(action!=="recover" && !window.confirm(label+"しますか？")) return
     closePreview()
@@ -193,7 +194,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   }
 
   async function download(file:FileRow) {
-    if(!ready||operation.current)return
+    if(!ready||operation.current||isPreservedException(file)||!file.available)return
     const controller=new AbortController();operation.current=controller
     setBusy(true);setError("");setNotice("")
     try{
@@ -218,12 +219,12 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     {files.some(file=>!file.trashed_at)&&<div className="overflow-x-auto"><Table>
      <TableHeader><TableRow><TableHead className="w-[53%]">ファイル名</TableHead><TableHead>サイズ</TableHead><TableHead>更新日</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
      <TableBody>{files.filter(file=>!file.trashed_at).map(file=><TableRow key={file.id}>
-       <TableCell className="whitespace-normal break-all">{file.file_name}{!file.available&&<span className="text-destructive">（実ファイルなし）</span>}</TableCell>
+       <TableCell className="whitespace-normal break-all">{file.file_name}{isPreservedException(file)?<span className="ml-2 text-amber-700">（原本確認中・添付情報保全）</span>:!file.available&&<span className="text-destructive">（実ファイルなし）</span>}</TableCell>
        <TableCell>{displaySize(file.file_size)}</TableCell><TableCell>{displayDate(file.created_at)}</TableCell>
        <TableCell><div className="flex justify-end gap-1">
-         <Button type="button" size="icon" variant="ghost" title={supportsPreview(file.file_name)?"プレビュー":"この形式はダウンロードのみ"} aria-label="プレビュー" disabled={busy||!ready||!file.available||!supportsPreview(file.file_name)} onClick={()=>void openPreview(file)}><Eye className="size-4"/></Button>
-         <Button type="button" size="icon" variant="ghost" title="ダウンロード" aria-label="ダウンロード" disabled={busy||!ready||!file.available} onClick={()=>void download(file)}><Download className="size-4"/></Button>
-         {file.can_manage&&<Button type="button" size="icon" variant="ghost" className="text-destructive" title="ごみ箱へ移動" aria-label="ごみ箱へ移動" disabled={busy||!ready} onClick={()=>void manage(file.id,"trash")}><Trash2 className="size-4"/></Button>}
+         <Button type="button" size="icon" variant="ghost" title={supportsPreview(file.file_name)?"プレビュー":"この形式はダウンロードのみ"} aria-label="プレビュー" disabled={busy||!ready||isPreservedException(file)||!file.available||!supportsPreview(file.file_name)} onClick={()=>void openPreview(file)}><Eye className="size-4"/></Button>
+         <Button type="button" size="icon" variant="ghost" title="ダウンロード" aria-label="ダウンロード" disabled={busy||!ready||isPreservedException(file)||!file.available} onClick={()=>void download(file)}><Download className="size-4"/></Button>
+         {file.can_manage&&!isPreservedException(file)&&<Button type="button" size="icon" variant="ghost" className="text-destructive" title="ごみ箱へ移動" aria-label="ごみ箱へ移動" disabled={busy||!ready} onClick={()=>void manage(file.id,"trash")}><Trash2 className="size-4"/></Button>}
        </div></TableCell>
      </TableRow>)}</TableBody></Table></div>}
     {preview&&<div role="region" aria-label="ファイルプレビュー" className="space-y-3 rounded-md border p-3">
@@ -232,7 +233,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     </div>}
     {files.some(file=>file.trashed_at)&&<div className="space-y-2 rounded border p-2 text-sm">
       <p className="font-semibold">ごみ箱（完全削除なし）</p>
-      {files.filter(file=>file.trashed_at).map(file=><div key={file.id} className="flex flex-wrap items-center gap-2"><span className="flex-1 break-all">{file.file_name}</span>{file.can_manage&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready||!file.available} onClick={()=>void manage(file.id,"restore")}>復元</Button>}</div>)}
+      {files.filter(file=>file.trashed_at).map(file=><div key={file.id} className="flex flex-wrap items-center gap-2"><span className="flex-1 break-all">{file.file_name}</span>{file.can_manage&&!isPreservedException(file)&&<Button type="button" size="sm" variant="outline" disabled={busy||!ready||!file.available} onClick={()=>void manage(file.id,"restore")}>復元</Button>}</div>)}
       <p className="text-xs text-muted-foreground">実ファイルは保持されます。</p>
     </div>}
     {pending.length>0&&<div className="space-y-2 rounded border p-2 text-sm">
