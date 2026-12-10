@@ -109,7 +109,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
     const uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     if(typeof path!=="string"||!new RegExp("^"+uuid+"/"+uuid+"[.](pdf|ai|eps|zip|jpg|jpeg|png|xlsx)$","i").test(path)||!path.startsWith(orderId+"/")||!path.split("/")[1].startsWith(file.id+".")||data.name!==file.file_name)throw Error("invalid file identity")
     const sig=data.s3
-    const ref="xkxbkqdmwinynbsgbffp"
+    const ref="pkwajxeegidydalcannz"
     if(process.env.NEXT_PUBLIC_SUPABASE_URL!=="https://"+ref+".supabase.co"||getAccessToken()!==token||!sig||
        typeof sig.date!=="string"||!/^\d{8}T\d{6}Z$/.test(sig.date)||
        sig.payloadHash!=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"||
