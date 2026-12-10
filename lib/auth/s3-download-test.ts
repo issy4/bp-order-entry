@@ -3,8 +3,8 @@ import { createHash, createHmac } from "node:crypto"
 import { cookies } from "next/headers"
 import { ERP_SESSION_COOKIE } from "./erp-session"
 
-// Isolated test candidate only. No project-wide S3 keys and no signed URLs.
-const REF = "xkxbkqdmwinynbsgbffp"
+// Production candidate; disabled until explicit cutover. No project-wide S3 keys and no signed URLs.
+const REF = "pkwajxeegidydalcannz"
 const ORIGIN = "https://" + REF + ".supabase.co"
 const HOST = REF + ".storage.supabase.co"
 const REGION = "ap-northeast-1"
@@ -19,8 +19,8 @@ function claims(token:string) {
 }
 
 export async function prepareS3Download(session:{supabaseOrigin:string;userId:string;sessionId:string}, path:string) {
-  if (process.env.ORDER_ENTRY_S3_DOWNLOAD_TEST_ENABLED !== "true" || session.supabaseOrigin !== ORIGIN || process.env.NEXT_PUBLIC_SUPABASE_URL !== ORIGIN || !FILE_PATH.test(path)) throw new Error("S3 test unavailable")
-  const key = process.env.ORDER_ENTRY_S3_TEST_LEGACY_ANON_KEY
+  if (process.env.ORDER_ENTRY_CUTOVER_ENABLED !== "true" || process.env.ORDER_ENTRY_S3_DOWNLOAD_ENABLED !== "true" || session.supabaseOrigin !== ORIGIN || process.env.NEXT_PUBLIC_SUPABASE_URL !== ORIGIN || !FILE_PATH.test(path)) throw new Error("S3 test unavailable")
+  const key = process.env.ORDER_ENTRY_S3_LEGACY_ANON_KEY
   if (!key || key.length > 3500) throw new Error("S3 test unavailable")
   const keyClaims = claims(key)
   if (keyClaims.role !== "anon" || keyClaims.ref !== REF) throw new Error("invalid test key")
