@@ -10,6 +10,21 @@ export async function GET(request: NextRequest) {
     const result = await listOrderFiles(session,id)
     if (result.status === "denied") return readJson({error:"Permission denied"},403)
     if (result.status !== "ok" || !Array.isArray(result.files) || !Array.isArray(result.pending)) return readJson({error:"Service unavailable"},503)
-    return readJson({ready:result.ready === true,files:result.files,pending:result.pending})
+    // Exception rows remain visible only after the existing authorized read.
+    // Never pass through legacy URLs or storage paths from the file-list result.
+    const files = result.files.map(file => {
+      const row = file as typeof file & {source_kind?: string; trashed_at?: string|null; can_manage?: boolean}
+      const exception = row.source_kind === "preserved_exception"
+      return {id:row.id,file_name:row.file_name,file_size:row.file_size,created_at:row.created_at,
+        source_kind:row.source_kind,available:!exception&&row.available===true,
+        trashed_at:exception?null:row.trashed_at??null,can_manage:!exception&&row.can_manage===true}
+    })
+    const exceptionIds = new Set(files.filter(file=>file.source_kind==="preserved_exception").map(file=>file.id))
+    const pending = result.pending.filter(row=>!exceptionIds.has(row.id)).map(row=>({
+      id:row.id,original_name:row.original_name,expected_size:row.expected_size,
+      expires_at:row.expires_at,uploaded:row.uploaded===true,
+      expired:(row as typeof row & {expired?: boolean}).expired===true,
+    }))
+    return readJson({ready:result.ready === true,files,pending})
   })
 }
