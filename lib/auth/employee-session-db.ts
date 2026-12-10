@@ -117,7 +117,7 @@ export async function createTestOrder(session: ReadSession, input: TestOrderInpu
   const db = getClient(session.supabaseOrigin)
   const rows = await db<{ result: { status: string; id?: string } | null }[]>`
     select case when current_user::text = ${ROLE} then
-      order_entry_security.create_test_order_with_notification(${session.userId}::uuid,${session.sessionId}::uuid,
+      order_entry_security.create_order(${session.userId}::uuid,${session.sessionId}::uuid,
         ${input.orderNumber},${input.customerId}::uuid,${input.salespersonId}::uuid,${input.productName},${input.orderDate}::date,${input.expectedFiles}::integer)
       else null end as result
   `
