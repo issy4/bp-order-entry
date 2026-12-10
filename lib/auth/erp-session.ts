@@ -14,14 +14,14 @@ function exactHttpsOrigin(value: string | undefined): string | null {
 }
 
 export function authTestConfig() {
-  const appOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_TEST_APP_ORIGIN)
-  const erpOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_TEST_ERP_ORIGIN)
+  const appOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_APP_ORIGIN)
+  const erpOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_ERP_ORIGIN)
   const supabaseOrigin = exactHttpsOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL)
-  const expectedOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_TEST_SUPABASE_ORIGIN)
+  const expectedOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_SUPABASE_ORIGIN)
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (process.env.ORDER_ENTRY_AUTH_TEST_ENABLED !== "true" ||
+  if (process.env.ORDER_ENTRY_CUTOVER_ENABLED !== "true" ||
       process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "false" ||
-      !appOrigin || !erpOrigin || !supabaseOrigin || supabaseOrigin !== expectedOrigin ||
+      !appOrigin || !erpOrigin || supabaseOrigin !== "https://pkwajxeegidydalcannz.supabase.co" || supabaseOrigin !== expectedOrigin ||
       !key) return null
   return { appOrigin, erpOrigin, supabaseOrigin, key }
 }
