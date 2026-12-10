@@ -18,7 +18,7 @@ export async function uploadOrderAttachment(orderId:string,file:File,getAccessTo
   const origin=process.env.NEXT_PUBLIC_SUPABASE_URL
   const apiKey=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   const token=getAccessToken()
-  if(!token||!origin||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!apiKey)throw new Error("upload unavailable")
+  if(!token||origin!=="https://pkwajxeegidydalcannz.supabase.co"||!apiKey)throw new Error("upload unavailable")
   const response=await fetch(origin+"/storage/v1/object/order-files/"+result.path,{
     method:"POST",headers:{apikey:apiKey,Authorization:"Bearer "+token,"Content-Type":"application/octet-stream","x-upsert":"false"},
     body:file,credentials:"omit",redirect:"error",signal,
