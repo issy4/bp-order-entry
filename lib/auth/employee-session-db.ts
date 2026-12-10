@@ -1,7 +1,8 @@
 import "server-only"
 import postgres from "postgres"
 
-const ROLE = "order_entry_auth_test"
+const ROLE = "order_entry_app_runtime"
+const PRODUCTION_REF = "pkwajxeegidydalcannz"
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 let sql: ReturnType<typeof postgres> | undefined
 
@@ -11,7 +12,7 @@ function getClient(expectedSupabaseOrigin: string) {
   const user = process.env.ORDER_ENTRY_AUTH_DB_USER
   const password = process.env.ORDER_ENTRY_AUTH_DB_PASSWORD
   const ca = process.env.ORDER_ENTRY_AUTH_DB_CA
-  if (!ref || !host || !/^aws-\d+-ap-northeast-1\.pooler\.supabase\.com$/.test(host) ||
+  if (ref !== PRODUCTION_REF || process.env.ORDER_ENTRY_CUTOVER_ENABLED !== "true" || !host || !/^aws-\d+-ap-northeast-1\.pooler\.supabase\.com$/.test(host) ||
       user !== ROLE + "." + ref || !password || !ca?.includes("-----BEGIN CERTIFICATE-----") ||
       process.env.ORDER_ENTRY_AUTH_DB_ENABLED !== "true" ||
       process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "false") {
