@@ -99,18 +99,22 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
   async function fetchAuthorizedFile(file:FileRow,signal:AbortSignal){
     const max=50*1024*1024
     if(!file.available||!Number.isSafeInteger(file.file_size)||file.file_size<1||file.file_size>max)throw Error("invalid file size")
-    const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id}),{cache:"no-store",credentials:"same-origin",signal})
+    const token=getAccessToken()
+    if(!token)throw Error("missing authentication")
+    const response=await fetch("/api/orders/files/download?"+new URLSearchParams({id:file.id,orderId}),{cache:"no-store",credentials:"same-origin",redirect:"error",signal})
     if(!response.ok)throw Error("file authorization failed")
     const data=await response.json()
     const path=data.path
     const uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     if(typeof path!=="string"||!new RegExp("^"+uuid+"/"+uuid+"[.](pdf|ai|eps|zip|jpg|jpeg|png|xlsx)$","i").test(path)||!path.startsWith(orderId+"/")||!path.split("/")[1].startsWith(file.id+".")||data.name!==file.file_name)throw Error("invalid file identity")
-    const origin=process.env.NEXT_PUBLIC_SUPABASE_URL
-    const apiKey=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    const token=getAccessToken()
-    if(!origin||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!apiKey||!token)throw Error("missing authentication")
-    const binary=await fetch(origin+"/storage/v1/object/authenticated/order-files/"+path,{
-      method:"GET",headers:{apikey:apiKey,Authorization:"Bearer "+token},
+    const sig=data.s3
+    const ref="xkxbkqdmwinynbsgbffp"
+    if(process.env.NEXT_PUBLIC_SUPABASE_URL!=="https://"+ref+".supabase.co"||getAccessToken()!==token||!sig||
+       typeof sig.date!=="string"||!/^\d{8}T\d{6}Z$/.test(sig.date)||
+       sig.payloadHash!=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"||
+       typeof sig.authorization!=="string"||!new RegExp("^AWS4-HMAC-SHA256 Credential="+ref+"/"+sig.date.slice(0,8)+"/ap-northeast-1/s3/aws4_request,SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token,Signature=[0-9a-f]{64}$").test(sig.authorization))throw Error("invalid S3 authorization")
+    const binary=await fetch("https://"+ref+".storage.supabase.co/storage/v1/s3/order-files/"+path,{
+      method:"GET",headers:{Authorization:sig.authorization,"x-amz-date":sig.date,"x-amz-content-sha256":sig.payloadHash,"x-amz-security-token":token},
       credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal,
     })
     if(!binary.ok||!binary.body)throw Error("file unavailable")
@@ -126,7 +130,7 @@ export function OrderFilesTest({orderId,canUpload,getAccessToken}:{
         chunks.push(new Uint8Array(value))
       }
     }finally{reader.releaseLock()}
-    if(size!==file.file_size||signal.aborted||!getAccessToken())throw Error("file verification failed")
+    if(size!==file.file_size||signal.aborted||getAccessToken()!==token)throw Error("file verification failed")
     return new Blob(chunks,{type:"application/octet-stream"})
   }
 
