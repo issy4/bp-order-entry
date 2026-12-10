@@ -25,10 +25,10 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return readJson({ error: "Invalid input" }, 400)
     const input = body as Record<string, unknown>
     const { orderNumber, customerId, salespersonId, productName, orderDate, expectedFiles } = input
-    if (Object.keys(input).length !== 6 || typeof expectedFiles !== 'number' || !Number.isInteger(expectedFiles) || expectedFiles<0 || expectedFiles>10 || typeof orderNumber !== "string" || !/^TEST-[A-Z0-9-]{1,59}$/.test(orderNumber.trim().toUpperCase()) ||
+    if (Object.keys(input).length !== 6 || typeof expectedFiles !== 'number' || !Number.isInteger(expectedFiles) || expectedFiles<0 || expectedFiles>10 || typeof orderNumber !== "string" || !/^[A-Z0-9-]{1,64}$/.test(orderNumber.trim().toUpperCase()) ||
         typeof customerId !== "string" || !UUID.test(customerId) || typeof salespersonId !== "string" || !UUID.test(salespersonId) ||
         typeof productName !== "string" || !productName.trim() || productName.trim().length > 200 ||
-        typeof orderDate !== "string" || !validDate(orderDate)) return readJson({ error: "入力内容を確認してください。受注番号はTEST-で始めてください。" }, 400)
+        typeof orderDate !== "string" || !validDate(orderDate)) return readJson({ error: "入力内容を確認してください。受注番号は英数字・ハイフン64文字以内です。" }, 400)
     const result = await createTestOrder(session, { orderNumber, customerId, salespersonId, productName, orderDate, expectedFiles })
     if (result.status === "created" && typeof result.id === "string" && UUID.test(result.id))
       return readJson({ success: true, id: result.id }, 201)
