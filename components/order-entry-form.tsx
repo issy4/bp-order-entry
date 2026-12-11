@@ -199,7 +199,11 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
           }
         }
         if(!controller.signal.aborted){
-          setNotificationStatus("通知送信は停止中です。必要な連絡は手動で行ってください。")
+          try {
+            const notification=await fetch("/api/orders/notifications/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderId:result.id}),cache:"no-store",credentials:"same-origin",signal:controller.signal})
+            const state=await notification.json()
+            if(!controller.signal.aborted)setNotificationStatus(notification.ok&&state.status==="sent"?"Google Chat・Gmail送信受付完了":notification.ok&&state.status==="pending"?"通知送信待ちです。":notification.ok&&state.status==="awaiting_attachments"?"添付ファイルの登録状況を確認してください。通知は保留されています。":"通知結果の確認が必要です。受注は登録済みです。")
+          }catch{if(!controller.signal.aborted)setNotificationStatus("通知結果の確認が必要です。受注は登録済みです。")}
           if(!controller.signal.aborted)onCreated?.(result.id)
         }
       } else {
