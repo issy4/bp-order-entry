@@ -2,7 +2,10 @@ import { NextRequest } from "next/server"
 import { authTestConfig } from "@/lib/auth/erp-session"
 import { authorizedRead, readJson } from "@/lib/auth/authorized-read"
 import { completeTestOrderNotification } from "@/lib/auth/employee-session-db"
+import { dispatchAutoTest } from "@/lib/notifications/auto-test-worker"
 export const dynamic="force-dynamic"
+export const runtime="nodejs"
+export const maxDuration=60
 export async function POST(request:NextRequest){
  const config=authTestConfig()
  if(!config||request.headers.get("origin")!==config.appOrigin||request.headers.get("sec-fetch-site")==="cross-site")return readJson({error:"Access denied"},403)
@@ -18,6 +21,7 @@ export async function POST(request:NextRequest){
   const result=await completeTestOrderNotification(session,id)
   if(result.status==="denied")return readJson({error:"Permission denied"},403)
   if(result.status!=="ready"&&result.status!=="needs_review")return readJson({error:"Service unavailable"},503)
-  return readJson({status:result.status,delivery:"disabled"})
+  const delivery=result.status==="ready"?await dispatchAutoTest(id,config.erpOrigin,config.supabaseOrigin):"disabled"
+  return readJson({status:result.status,delivery})
  })
 }
