@@ -15,7 +15,7 @@ function getClient(expectedSupabaseOrigin: string) {
   if (ref !== PRODUCTION_REF || process.env.ORDER_ENTRY_CUTOVER_ENABLED !== "true" || !host || !/^aws-\d+-ap-northeast-1\.pooler\.supabase\.com$/.test(host) ||
       user !== ROLE + "." + ref || !password || !ca?.includes("-----BEGIN CERTIFICATE-----") ||
       process.env.ORDER_ENTRY_AUTH_DB_ENABLED !== "true" ||
-      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "false") {
+      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "true") {
     throw new Error("employee verifier configuration unavailable")
   }
 
@@ -220,7 +220,7 @@ export function exportFilteredTestOrders(session:ReadSession,filters:OrderFilter
 
 export async function completeTestOrderNotification(session:ReadSession,orderId:string):Promise<{status:string}>{
  const db=getClient(session.supabaseOrigin)
- const rows=await db<{result:{status:string}|null}[]>`select case when current_user::text=${ROLE} then order_entry_security.complete_test_order_notification(${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid) else null end as result`
+ const rows=await db<{result:{status:string}|null}[]>`select case when current_user::text=${ROLE} then order_entry_security.notification_status(${session.userId}::uuid,${session.sessionId}::uuid,${orderId}::uuid) else null end as result`
  if(rows.length!==1||!rows[0].result||typeof rows[0].result.status!=="string")throw new Error("notification preparation unavailable")
  return rows[0].result
 }
