@@ -20,7 +20,7 @@ export function authTestConfig() {
   const expectedOrigin = exactHttpsOrigin(process.env.ORDER_ENTRY_AUTH_SUPABASE_ORIGIN)
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (process.env.ORDER_ENTRY_CUTOVER_ENABLED !== "true" ||
-      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "false" ||
+      process.env.ORDER_ENTRY_NOTIFICATIONS_ENABLED !== "true" ||
       !appOrigin || !erpOrigin || supabaseOrigin !== "https://pkwajxeegidydalcannz.supabase.co" || supabaseOrigin !== expectedOrigin ||
       !key) return null
   return { appOrigin, erpOrigin, supabaseOrigin, key }
