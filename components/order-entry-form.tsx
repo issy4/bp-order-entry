@@ -202,7 +202,7 @@ export function OrderEntryForm({ previewOnly = true, onCreated, canUpload = fals
           try{
             const notification=await fetch("/api/orders/notifications/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderId:result.id}),cache:"no-store",credentials:"same-origin",signal:controller.signal})
             const state=await notification.json()
-            if(!controller.signal.aborted)setNotificationStatus(notification.ok&&state.status==="ready"?"通知準備完了（テスト環境では送信停止中）":notification.ok&&state.status==="needs_review"?"添付ファイルの確認が必要です。通知は保留されています。":"通知準備状況を確認できません。受注は登録済みです。")
+            if(!controller.signal.aborted)setNotificationStatus(notification.ok&&state.status==="ready"?(state.delivery==="sent_test"?"Google Chat・Gmail送信受付完了（テスト）":state.delivery==="disabled"?"通知準備完了（テスト環境では送信停止中）":state.delivery==="not_approved"?"通知準備完了（この案件は試験送信対象外）":"通知結果の確認が必要です。受注は登録済みです。"):notification.ok&&state.status==="needs_review"?"添付ファイルの確認が必要です。通知は保留されています。":"通知準備状況を確認できません。受注は登録済みです。")
           }catch{if(!controller.signal.aborted)setNotificationStatus("通知準備状況を確認できません。受注は登録済みです。")}
           if(!controller.signal.aborted)onCreated?.(result.id)
         }
