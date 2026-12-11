@@ -2,6 +2,7 @@ import "server-only"
 import { createHash } from "node:crypto"
 import postgres from "postgres"
 import nodemailer from "nodemailer"
+import type SMTPTransport from "nodemailer/lib/smtp-transport"
 import { renderOrderNotice } from "./render-order-notice.mjs"
 
 const REF="xkxbkqdmwinynbsgbffp"
@@ -49,7 +50,7 @@ async function sendOne(c:NonNullable<ReturnType<typeof config>>,orderId:string,c
     if(response.ok){const body=await response.json();if(typeof body.name==="string"&&body.name.length<=512&&/^spaces\/AAQADr3DjP0\/messages\/[A-Za-z0-9_.-]+$/.test(body.name)){outcome="success";receipt=body.name}}
    }else{
     const messageId="<"+j.id+"@b-p.co.jp>"
-    const t=nodemailer.createTransport({host:"smtp.gmail.com",port:465,secure:true,auth:{user:c.smtpUser,pass:c.smtpPass},tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,pool:false,logger:false,debug:false})
+    const t=nodemailer.createTransport({host:"smtp.gmail.com",port:465,secure:true,auth:{user:c.smtpUser,pass:c.smtpPass},tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,logger:false,debug:false} satisfies SMTPTransport.Options)
     try{
      const info=await t.sendMail({from:{name:"受注通知システム（テスト）",address:"orders@b-p.co.jp"},to:"ishino@b-p.co.jp",subject:n.gmail.subject,text:n.gmail.text,messageId,disableFileAccess:true,disableUrlAccess:true})
      if(info.messageId===messageId&&info.accepted.length===1&&String(info.accepted[0]).toLowerCase()==="ishino@b-p.co.jp"&&info.rejected.length===0&&/^250[ -]/.test(info.response)){outcome="success";receipt="smtp_"+digest(JSON.stringify([info.messageId,info.response]))}
